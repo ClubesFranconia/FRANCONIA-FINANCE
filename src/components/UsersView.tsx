@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Shield, UserCheck } from 'lucide-react';
+import { KeyRound, Plus, Shield } from 'lucide-react';
 import { ROLE_LABELS, formatDateTimeSantoDomingo } from '../lib/accounting';
 import type { Club, RolePermissions, RoleType, UserRoleRecord } from '../types/finance';
 
@@ -8,9 +8,21 @@ interface UsersViewProps {
   clubs: Club[];
   currentUser: UserRoleRecord;
   permissions: RolePermissions;
-  isDemoMode: boolean;
-  onUpdateUserRole: (target: UserRoleRecord, role: RoleType, clubId: string, active: boolean) => Promise<void>;
-  onSwitchDemoRole?: (role: RoleType, clubId: string) => void;
+  onCreateUser: (payload: {
+    username: string;
+    displayName: string;
+    role: RoleType;
+    clubId: string;
+    password: string;
+    active: boolean;
+  }) => Promise<void>;
+  onUpdateUserRole: (
+    target: UserRoleRecord,
+    role: RoleType,
+    clubId: string,
+    active: boolean,
+    newPassword?: string
+  ) => Promise<void>;
 }
 
 const ROLE_DESCRIPTIONS: { role: RoleType; summary: string }[] = [
@@ -32,19 +44,45 @@ const ROLE_DESCRIPTIONS: { role: RoleType; summary: string }[] = [
   },
 ];
 
+const CLUB_TEMPLATES = [
+  { label: 'Delfines', username: 'delfines', displayName: 'Tesorería Aventureros – Delfines de Cristo', clubId: 'aventureros-delfines', role: 'tesorero_club' as RoleType },
+  { label: 'Javerim', username: 'javerim', displayName: 'Tesorería Conquistadores – Javerim', clubId: 'conquistadores-javerim', role: 'tesorero_club' as RoleType },
+  { label: "Hawk's", username: 'hawks', displayName: "Tesorería Guías Mayores – Hawk's Holiness", clubId: 'guias-hawks', role: 'tesorero_club' as RoleType },
+];
+
+function generateRandomPassword(length = 12): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$';
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => chars[b % chars.length]).join('');
+}
+
 export const UsersView: React.FC<UsersViewProps> = ({
   users,
   clubs,
   currentUser,
   permissions,
-  isDemoMode,
+  onCreateUser,
   onUpdateUserRole,
-  onSwitchDemoRole,
 }) => {
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newUsername, setNewUsername] = useState('');
+  const [newDisplayName, setNewDisplayName] = useState('');
+  const [newRole, setNewRole] = useState<RoleType>('tesorero_club');
+  const [newClubId, setNewClubId] = useState('conquistadores-javerim');
+  const [newPassword, setNewPassword] = useState('');
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [lastCreatedCreds, setLastCreatedCreds] = useState<{
+    username: string;
+    password: string;
+    clubName: string;
+  } | null>(null);
+
   const [editingUser, setEditingUser] = useState<UserRoleRecord | null>(null);
   const [editRole, setEditRole] = useState<RoleType>('tesorero_club');
   const [editClubId, setEditClubId] = useState('ministerio-franconia');
   const [editActive, setEditActive] = useState(true);
+  const [editPassword, setEditPassword] = useState('');
   const [saving, setSaving] = useState(false);
 
   const clubMap = useMemo(() => {
@@ -53,11 +91,56 @@ export const UsersView: React.FC<UsersViewProps> = ({
     return m;
   }, [clubs]);
 
+  const openCreate = () => {
+    setCreateError(null);
+    setNewUsername('');
+    setNewDisplayName('');
+    setNewRole('tesorero_club');
+    setNewClubId('conquistadores-javerim');
+    setNewPassword(generateRandomPassword());
+    setCreateOpen(true);
+  };
+
+  const applyTemplate = (tpl: (typeof CLUB_TEMPLATES)[number]) => {
+    setNewUsername(tpl.username);
+    setNewDisplayName(tpl.displayName);
+    setNewClubId(tpl.clubId);
+    setNewRole(tpl.role);
+    if (!newPassword) setNewPassword(generateRandomPassword());
+  };
+
+  const handleCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreateError(null);
+    setSaving(true);
+    try {
+      await onCreateUser({
+        username: newUsername.trim().toLowerCase(),
+        displayName: newDisplayName.trim(),
+        role: newRole,
+        clubId: newClubId,
+        password: newPassword,
+        active: true,
+      });
+      setLastCreatedCreds({
+        username: newUsername.trim().toLowerCase(),
+        password: newPassword,
+        clubName: clubMap.get(newClubId) || newClubId,
+      });
+      setCreateOpen(false);
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : 'No se pudo crear el usuario.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const openEdit = (u: UserRoleRecord) => {
     setEditingUser(u);
     setEditRole(u.role);
     setEditClubId(u.clubId);
     setEditActive(u.active);
+    setEditPassword('');
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -65,7 +148,13 @@ export const UsersView: React.FC<UsersViewProps> = ({
     if (!editingUser) return;
     setSaving(true);
     try {
-      await onUpdateUserRole(editingUser, editRole, editClubId, editActive);
+      await onUpdateUserRole(
+        editingUser,
+        editRole,
+        editClubId,
+        editActive,
+        editPassword.trim() || undefined
+      );
       setEditingUser(null);
     } finally {
       setSaving(false);
@@ -74,6 +163,31 @@ export const UsersView: React.FC<UsersViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Aviso de credencial recién creada (solo en memoria tras creación) */}
+      {lastCreatedCreds && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-emerald-900 space-y-1">
+            <p className="font-semibold text-sm">
+              Usuario creado para {lastCreatedCreds.clubName}
+            </p>
+            <p>
+              Usuario: <strong className="font-mono">{lastCreatedCreds.username}</strong> · Contraseña:{' '}
+              <strong className="font-mono">{lastCreatedCreds.password}</strong>
+            </p>
+            <p className="text-emerald-800">
+              Guarda o entrega estas credenciales ahora; por seguridad la contraseña no volverá a mostrarse en texto plano.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLastCreatedCreds(null)}
+            className="text-xs font-semibold text-emerald-800 underline shrink-0 cursor-pointer"
+          >
+            Ocultar
+          </button>
+        </div>
+      )}
+
       {/* Matriz de roles */}
       <section className="bg-white border border-slate-200 rounded-xl p-5">
         <div className="flex items-center gap-2 mb-3">
@@ -96,15 +210,25 @@ export const UsersView: React.FC<UsersViewProps> = ({
 
       {/* Tabla de usuarios */}
       <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+        <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
               Usuarios registrados ({users.length})
             </h2>
             <p className="text-xs text-slate-500">
-              Los permisos se validan tanto en la interfaz como en las reglas de seguridad de Firestore.
+              Cada usuario inicia sesión con su nombre de usuario y contraseña; los permisos se validan en el servidor.
             </p>
           </div>
+          {permissions.canManageUsers && (
+            <button
+              type="button"
+              onClick={openCreate}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#5B1823] text-white text-xs font-semibold rounded-lg hover:bg-[#431019] whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-4 h-4 text-[#F5B841]" />
+              Crear Usuario
+            </button>
+          )}
         </div>
 
         <div className="overflow-x-auto">
@@ -127,7 +251,9 @@ export const UsersView: React.FC<UsersViewProps> = ({
                       {u.displayName}
                       {u.uid === currentUser.uid ? ' (Sesión actual)' : ''}
                     </p>
-                    <p className="text-slate-500">{u.email}</p>
+                    <p className="text-slate-500 font-mono">
+                      @{u.username || u.email.split('@')[0]}
+                    </p>
                   </td>
                   <td className="py-3 px-4 font-medium text-slate-800">
                     {ROLE_LABELS[u.role]}
@@ -137,7 +263,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
                   </td>
                   <td className="py-3 px-4">
                     <span className={u.active ? 'text-emerald-700 font-semibold' : 'text-red-700 font-semibold'}>
-                      {u.active ? 'Activo' : 'Inactivo / Pendiente'}
+                      {u.active ? 'Activo' : 'Inactivo'}
                     </span>
                   </td>
                   <td className="py-3 px-4 text-slate-500">
@@ -150,17 +276,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
                         onClick={() => openEdit(u)}
                         className="px-3 py-1.5 text-xs font-medium text-slate-800 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
                       >
-                        Editar permisos
-                      </button>
-                    )}
-                    {isDemoMode && onSwitchDemoRole && (
-                      <button
-                        type="button"
-                        onClick={() => onSwitchDemoRole(u.role, u.clubId)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[#5B1823] bg-rose-50 border border-[#5B1823]/20 rounded-lg hover:bg-rose-100 cursor-pointer"
-                      >
-                        <UserCheck className="w-3.5 h-3.5" />
-                        Simular vista
+                        Editar / Clave
                       </button>
                     )}
                   </td>
@@ -171,7 +287,157 @@ export const UsersView: React.FC<UsersViewProps> = ({
         </div>
       </section>
 
-      {/* Modal edición de rol */}
+      {/* Modal Crear Usuario */}
+      {createOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="usr-create-title"
+            className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6"
+          >
+            <h2 id="usr-create-title" className="text-base font-semibold text-slate-900 mb-1">
+              Crear Usuario por Club
+            </h2>
+            <p className="text-xs text-slate-500 mb-4">
+              Asigna un nombre de usuario y contraseña para Javerim, Delfines de Cristo, Hawk&apos;s Holiness o Ministerio.
+            </p>
+
+            <div className="flex flex-wrap gap-1.5 mb-4">
+              {CLUB_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.username}
+                  type="button"
+                  onClick={() => applyTemplate(tpl)}
+                  className="px-2.5 py-1 text-xs font-medium bg-slate-100 text-slate-700 rounded-md hover:bg-rose-50 hover:text-[#5B1823] cursor-pointer"
+                >
+                  Plantilla {tpl.label}
+                </button>
+              ))}
+            </div>
+
+            {createError && (
+              <div role="alert" className="mb-3 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
+                {createError}
+              </div>
+            )}
+
+            <form onSubmit={handleCreateSubmit} className="space-y-3.5">
+              <div>
+                <label htmlFor="new-username" className="block text-xs font-medium text-slate-700 mb-1">
+                  Nombre de usuario * (sin espacios)
+                </label>
+                <input
+                  id="new-username"
+                  type="text"
+                  required
+                  minLength={3}
+                  value={newUsername}
+                  onChange={(e) => setNewUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, ''))}
+                  placeholder="Ej. javerim, delfines o hawks"
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#5B1823]"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="new-displayname" className="block text-xs font-medium text-slate-700 mb-1">
+                  Nombre completo / Cargo *
+                </label>
+                <input
+                  id="new-displayname"
+                  type="text"
+                  required
+                  value={newDisplayName}
+                  onChange={(e) => setNewDisplayName(e.target.value)}
+                  placeholder="Ej. Tesorero Club Javerim"
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#5B1823]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="new-role" className="block text-xs font-medium text-slate-700 mb-1">
+                    Rol *
+                  </label>
+                  <select
+                    id="new-role"
+                    value={newRole}
+                    onChange={(e) => setNewRole(e.target.value as RoleType)}
+                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"
+                  >
+                    <option value="tesorero_club">Tesorero de club</option>
+                    <option value="director_club">Director de club</option>
+                    <option value="tesorero_general">Tesorero general</option>
+                    <option value="admin_general">Administrador general</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="new-club" className="block text-xs font-medium text-slate-700 mb-1">
+                    Club *
+                  </label>
+                  <select
+                    id="new-club"
+                    value={newClubId}
+                    onChange={(e) => setNewClubId(e.target.value)}
+                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"
+                  >
+                    {clubs.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.shortName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="new-password" className="block text-xs font-medium text-slate-700">
+                    Contraseña inicial *
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setNewPassword(generateRandomPassword())}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#5B1823] hover:underline cursor-pointer"
+                  >
+                    <KeyRound className="w-3 h-3" />
+                    Generar otra
+                  </button>
+                </div>
+                <input
+                  id="new-password"
+                  type="text"
+                  required
+                  minLength={6}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#5B1823]"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setCreateOpen(false)}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[#5B1823] rounded-lg hover:bg-[#431019] disabled:opacity-60 cursor-pointer"
+                >
+                  {saving ? 'Creando...' : 'Guardar Usuario'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal edición de rol y contraseña */}
       {editingUser && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
           <div
@@ -181,10 +447,10 @@ export const UsersView: React.FC<UsersViewProps> = ({
             className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6"
           >
             <h2 id="usr-edit-title" className="text-base font-semibold text-slate-900 mb-1">
-              Asignar Rol y Club
+              Editar Permisos y Contraseña
             </h2>
             <p className="text-xs text-slate-500 mb-4">
-              {editingUser.displayName} · {editingUser.email}
+              {editingUser.displayName} · @{editingUser.username || editingUser.email.split('@')[0]}
             </p>
             <form onSubmit={handleSave} className="space-y-4">
               <div>
@@ -221,6 +487,21 @@ export const UsersView: React.FC<UsersViewProps> = ({
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <label htmlFor="usr-newpass" className="block text-xs font-medium text-slate-700 mb-1">
+                  Nueva contraseña (dejar vacío para mantener la actual)
+                </label>
+                <input
+                  id="usr-newpass"
+                  type="text"
+                  minLength={6}
+                  value={editPassword}
+                  onChange={(e) => setEditPassword(e.target.value)}
+                  placeholder="Opcional · mínimo 6 caracteres"
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#5B1823]"
+                />
               </div>
 
               <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">

@@ -7,7 +7,7 @@ import type {
   RoleType,
   Transaction,
   TransactionCategory,
-} from '../types/finance';
+} from '../types/finance.ts';
 
 export const ROLE_LABELS: Record<RoleType, string> = {
   admin_general: 'Administrador general',

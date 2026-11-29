@@ -20,7 +20,6 @@ interface SidebarProps {
   permissions: RolePermissions;
   mobileOpen: boolean;
   onCloseMobile: () => void;
-  isDemoMode: boolean;
 }
 
 const NAV_ITEMS: {
@@ -47,7 +46,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   permissions,
   mobileOpen,
   onCloseMobile,
-  isDemoMode,
 }) => {
   const navContent = (
     <div className="flex flex-col h-full bg-[#431019] text-rose-50 w-64 shrink-0 border-r border-[#5B1823]">
@@ -115,7 +113,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           IASD Asociación Dominicana del Sureste
         </p>
         <p className="truncate">
-          {isDemoMode ? 'Modo Demostración (Datos ficticios)' : 'Base de datos en vivo · DOP'}
+          Base de datos en vivo · DOP
         </p>
       </div>
     </div>

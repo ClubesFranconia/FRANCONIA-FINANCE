@@ -41,7 +41,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   // Perfil
   const [profileName, setProfileName] = useState(userRole.displayName);
-  const [profilePhone, setProfilePhone] = useState('');
+  const [profilePhone, setProfilePhone] = useState(userRole.phone || '');
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
 
   // Organización
@@ -148,7 +148,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <section className="bg-white border border-slate-200 rounded-xl p-6 max-w-xl">
           <h2 className="text-base font-semibold text-slate-900 mb-1">Perfil de Usuario</h2>
           <p className="text-xs text-slate-500 mb-5">
-            Correo: {userRole.email} · Rol: {ROLE_LABELS[userRole.role]}
+            Usuario: @{userRole.username || userRole.email.split('@')[0]} · Rol: {ROLE_LABELS[userRole.role]}
           </p>
           {profileMsg && (
             <div className="mb-4 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">

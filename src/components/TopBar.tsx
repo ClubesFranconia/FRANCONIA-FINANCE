@@ -6,7 +6,6 @@ import type { AppNotification, NavSection, Transaction, UserRoleRecord } from '.
 interface TopBarProps {
   activeSection: NavSection;
   userRole: UserRoleRecord;
-  isDemoMode: boolean;
   globalSearch: string;
   onGlobalSearchChange: (value: string) => void;
   searchResults: Transaction[];
@@ -32,7 +31,6 @@ const SECTION_TITLES: Record<NavSection, string> = {
 export const TopBar: React.FC<TopBarProps> = ({
   activeSection,
   userRole,
-  isDemoMode,
   globalSearch,
   onGlobalSearchChange,
   searchResults,
@@ -61,9 +59,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               {SECTION_TITLES[activeSection]}
             </h1>
             <p className="text-xs text-slate-500 truncate">
-              {isDemoMode
-                ? 'Modo Demostración · Datos ficticios aislados'
-                : 'Registro contable persistente · America/Santo_Domingo'}
+              Registro contable persistente · America/Santo_Domingo
             </p>
           </div>
         </div>

@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
-import { AlertTriangle, FlaskConical } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { AuditView } from './components/AuditView';
 import { BudgetsView } from './components/BudgetsView';
 import { ClubsView } from './components/ClubsView';
@@ -14,39 +13,31 @@ import { TopBar } from './components/TopBar';
 import { TransactionsView } from './components/TransactionsView';
 import { TransfersView } from './components/TransfersView';
 import { UsersView } from './components/UsersView';
+import { getRolePermissions } from './lib/accounting';
 import {
   DEFAULT_CATEGORIES,
   DEFAULT_CLUBS,
   DEFAULT_ORGANIZATION,
-  DEMO_AUDIT_LOGS,
-  DEMO_BUDGETS,
-  DEMO_NOTIFICATIONS,
-  DEMO_PERIODS,
-  DEMO_TRANSACTIONS,
-  DEMO_TRANSFERS,
-  DEMO_USERS,
-} from './data/demoData';
+} from './lib/defaults';
 import {
-  generateRecordNumber,
-  getPeriodKey,
-  getRolePermissions,
-} from './lib/accounting';
-import { auth, googleAuthProvider, safeId, testConnection } from './lib/firebase';
-import {
-  bootstrapOrganizationIfNeeded,
-  createAtomicTransferInFirestore,
-  createBudgetInFirestore,
-  createTransactionInFirestore,
-  getAttachmentById,
-  saveAccountingPeriodInFirestore,
-  saveCategoryInFirestore,
-  subscribeToFinanceData,
-  syncUserAndRole,
-  updateOrganizationInFirestore,
-  updateOwnUserProfile,
-  updateUserRoleInFirestore,
-  voidTransactionWithReversalInFirestore,
-} from './services/firestoreService';
+  createBudgetApi,
+  createTransactionApi,
+  createTransferApi,
+  createUserApi,
+  fetchAttachmentApi,
+  fetchAuthStatus,
+  fetchFinanceState,
+  loginWithUsername,
+  logoutSession,
+  saveCategoryApi,
+  savePeriodApi,
+  setupInitialAdmin,
+  updateOrganizationApi,
+  updateProfileApi,
+  updateUserApi,
+  voidTransactionApi,
+  type AuthStatusResponse,
+} from './services/apiService';
 import type {
   AccountingPeriod,
   AppNotification,
@@ -69,12 +60,19 @@ import type {
 
 function MainApp() {
   const [authReady, setAuthReady] = useState(false);
-  const [isDemoMode, setIsDemoMode] = useState(false);
+  const [authStatus, setAuthStatus] = useState<AuthStatusResponse>({
+    needsAdminSetup: false,
+    hasEnvAdminPassword: false,
+    defaultAdminUsername: 'franconia',
+    isEphemeralVercel: false,
+  });
+  // Bearer session token stays strictly in React memory (never localStorage/sessionStorage)
+  const [authToken, setAuthToken] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [userRole, setUserRole] = useState<UserRoleRecord | null>(null);
 
-  // Domain state (populated from Firestore in Live Mode, or in-memory demoData in Demo Mode)
+  // Domain state populated from the SQL API
   const [organization, setOrganization] = useState<Organization>(DEFAULT_ORGANIZATION);
   const [clubs, setClubs] = useState<Club[]>(DEFAULT_CLUBS);
   const [categories, setCategories] = useState<TransactionCategory[]>(DEFAULT_CATEGORIES);
@@ -85,7 +83,6 @@ function MainApp() {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [users, setUsers] = useState<UserRoleRecord[]>([]);
-  const [demoAttachments, setDemoAttachments] = useState<AttachmentRecord[]>([]);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
 
   const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
@@ -101,109 +98,96 @@ function MainApp() {
     categoryId: 'all',
   });
 
-  // 1. Validate Firestore connection at boot
-  useEffect(() => {
-    testConnection();
-  }, []);
-
-  // 2. Listen to Firebase Auth state
-  useEffect(() => {
-    let liveSub: { unsubscribeAll: () => void } | null = null;
-
-    const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
-      if (liveSub) {
-        liveSub.unsubscribeAll();
-        liveSub = null;
-      }
-
-      if (!fbUser) {
-        if (!isDemoMode) {
-          setUserRole(null);
-        }
-        setAuthReady(true);
-        return;
-      }
-
-      setIsDemoMode(false);
-      setAuthLoading(true);
-      setAuthError(null);
-      try {
-        const roleRec = await syncUserAndRole(fbUser);
-        setUserRole(roleRec);
-        if (roleRec.active) {
-          await bootstrapOrganizationIfNeeded(roleRec);
-          liveSub = subscribeToFinanceData(roleRec, {
-            onOrganization: setOrganization,
-            onClubs: setClubs,
-            onCategories: setCategories,
-            onTransactions: setTransactions,
-            onTransfers: setTransfers,
-            onBudgets: setBudgets,
-            onPeriods: setPeriods,
-            onAuditLogs: setAuditLogs,
-            onNotifications: setNotifications,
-            onUsers: setUsers,
-            onError: (err) => setRuntimeError(err.message),
-          });
-        }
-      } catch (err) {
-        setAuthError(err instanceof Error ? err.message : 'Error de autenticación.');
-      } finally {
-        setAuthLoading(false);
-        setAuthReady(true);
-      }
-    });
-
-    return () => {
-      unsubAuth();
-      if (liveSub) liveSub.unsubscribeAll();
-    };
-  }, [isDemoMode]);
-
-  const handleGoogleLogin = async () => {
-    setAuthError(null);
-    setAuthLoading(true);
+  const loadAuthStatus = useCallback(async () => {
     try {
-      await signInWithPopup(auth, googleAuthProvider);
+      const status = await fetchAuthStatus();
+      setAuthStatus(status);
     } catch (err) {
       setAuthError(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo completar el inicio de sesión con Google.'
+        err instanceof Error ? err.message : 'No se pudo conectar con el servidor.'
       );
+    } finally {
+      setAuthReady(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAuthStatus();
+  }, [loadAuthStatus]);
+
+  const refreshLiveState = useCallback(async (token: string) => {
+    setRuntimeError(null);
+    const data = await fetchFinanceState(token);
+    setOrganization(data.organization);
+    setClubs(data.clubs);
+    setCategories(data.categories);
+    setTransactions(data.transactions);
+    setTransfers(data.transfers);
+    setBudgets(data.budgets);
+    setPeriods(data.periods);
+    setAuditLogs(data.auditLogs);
+    setNotifications(data.notifications);
+    setUsers(data.users);
+  }, []);
+
+  const handleUsernameLogin = async (username: string, password: string) => {
+    setAuthError(null);
+    setRuntimeError(null);
+    setAuthLoading(true);
+    try {
+      const res = await loginWithUsername({ username, password });
+      setAuthToken(res.token);
+      setUserRole(res.user);
+      await refreshLiveState(res.token);
+      setActiveSection('dashboard');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Usuario o contraseña incorrectos.');
+    } finally {
       setAuthLoading(false);
     }
   };
 
-  const handleEnterDemo = () => {
+  const handleSetupAdmin = async (
+    username: string,
+    displayName: string,
+    password: string
+  ) => {
     setAuthError(null);
     setRuntimeError(null);
-    setIsDemoMode(true);
-    setUserRole(DEMO_USERS[0]);
-    setOrganization(DEFAULT_ORGANIZATION);
-    setClubs(DEFAULT_CLUBS);
-    setCategories(DEFAULT_CATEGORIES);
-    setTransactions(DEMO_TRANSACTIONS);
-    setTransfers(DEMO_TRANSFERS);
-    setBudgets(DEMO_BUDGETS);
-    setPeriods(DEMO_PERIODS);
-    setAuditLogs(DEMO_AUDIT_LOGS);
-    setNotifications(DEMO_NOTIFICATIONS);
-    setUsers(DEMO_USERS);
-    setActiveSection('dashboard');
+    setAuthLoading(true);
+    try {
+      const res = await setupInitialAdmin({ username, displayName, password });
+      setAuthToken(res.token);
+      setUserRole(res.user);
+      setAuthStatus((prev) => ({ ...prev, needsAdminSetup: false }));
+      await refreshLiveState(res.token);
+      setActiveSection('dashboard');
+    } catch (err) {
+      setAuthError(
+        err instanceof Error ? err.message : 'No se pudo crear el administrador inicial.'
+      );
+    } finally {
+      setAuthLoading(false);
+    }
   };
 
   const handleSignOut = async () => {
-    if (isDemoMode) {
-      setIsDemoMode(false);
-      setUserRole(null);
-      setTransactions([]);
-      setTransfers([]);
-      setBudgets([]);
-      setAuditLogs([]);
-      return;
+    const currentToken = authToken;
+    setAuthToken(null);
+    setUserRole(null);
+    setTransactions([]);
+    setTransfers([]);
+    setBudgets([]);
+    setPeriods([]);
+    setAuditLogs([]);
+    setNotifications([]);
+    setUsers([]);
+    setRuntimeError(null);
+    setAuthError(null);
+    if (currentToken) {
+      await logoutSession(currentToken).catch(() => undefined);
     }
-    await signOut(auth);
+    await loadAuthStatus();
   };
 
   const permissions = useMemo(
@@ -214,7 +198,6 @@ function MainApp() {
     [userRole]
   );
 
-  // Scoped datasets (extra defense-in-depth in Demo Mode too)
   const visibleTransactions = useMemo(() => {
     if (permissions.canViewAllClubs) return transactions;
     return transactions.filter((t) => t.clubId === permissions.assignedClubId);
@@ -245,7 +228,6 @@ function MainApp() {
     );
   }, [globalSearch, visibleTransactions]);
 
-  // Action handlers (Demo vs Live Firestore)
   const handleCreateTransaction = async (payload: {
     type: TransactionType;
     concept: string;
@@ -258,167 +240,18 @@ function MainApp() {
     counterparty: string;
     paymentMethod: PaymentMethod;
     notes: string;
+    allowClosedPeriodOverride?: boolean;
     attachment?: { fileName: string; mimeType: string; sizeBytes: number; previewData?: string };
   }) => {
-    if (!userRole) return;
-    if (isDemoMode) {
-      const txId = safeId(payload.type === 'ingreso' ? 'ing' : 'egr');
-      const count = transactions.filter((t) => t.type === payload.type && !t.isInternalTransfer).length;
-      const recNum = generateRecordNumber(
-        payload.type === 'ingreso' ? 'ING' : 'EGR',
-        Number(payload.date.slice(0, 4)),
-        count
-      );
-      const nowIso = new Date().toISOString();
-      let attachmentId: string | null = null;
-      let attachmentName: string | null = null;
-      if (payload.attachment) {
-        attachmentId = safeId('att');
-        attachmentName = payload.attachment.fileName;
-        setDemoAttachments((prev) => [
-          {
-            id: attachmentId!,
-            fileName: attachmentName!,
-            mimeType: payload.attachment!.mimeType,
-            sizeBytes: payload.attachment!.sizeBytes,
-            previewData: payload.attachment!.previewData,
-            entityType: 'transaction',
-            entityId: txId,
-            clubId: payload.clubId,
-            uploadedByUid: userRole.uid,
-            uploadedAt: nowIso,
-          },
-          ...prev,
-        ]);
-      }
-
-      const newTx: Transaction = {
-        id: txId,
-        recordNumber: recNum,
-        type: payload.type,
-        status: 'confirmado',
-        isInternalTransfer: false,
-        isReversal: false,
-        concept: payload.concept.trim(),
-        description: payload.description.trim(),
-        amount: payload.amount,
-        date: payload.date,
-        periodKey: getPeriodKey(payload.date),
-        clubId: payload.clubId,
-        categoryId: payload.categoryId,
-        categoryName: payload.categoryName,
-        counterparty: payload.counterparty.trim(),
-        paymentMethod: payload.paymentMethod,
-        notes: payload.notes.trim(),
-        attachmentId,
-        attachmentName,
-        createdByUid: userRole.uid,
-        createdByName: userRole.displayName,
-        createdAt: nowIso,
-        updatedByUid: userRole.uid,
-        updatedByName: userRole.displayName,
-        updatedAt: nowIso,
-      };
-      setTransactions((prev) => [newTx, ...prev]);
-      setAuditLogs((prev) => [
-        {
-          id: safeId('aud'),
-          action: payload.type === 'ingreso' ? 'REGISTRO_INGRESO' : 'REGISTRO_EGRESO',
-          entityType: 'transaction',
-          entityId: txId,
-          clubId: payload.clubId,
-          summary: `Registro ${recNum}: ${payload.concept.trim()} (RD$ ${payload.amount.toFixed(2)})`,
-          afterSummary: `Estado: confirmado · Categoría: ${payload.categoryName}`,
-          actorUid: userRole.uid,
-          actorName: userRole.displayName,
-          actorRole: userRole.role,
-          createdAt: nowIso,
-        },
-        ...prev,
-      ]);
-      return;
-    }
-
-    const existingCount = transactions.filter((t) => t.type === payload.type && !t.isInternalTransfer).length;
-    await createTransactionInFirestore({
-      ...payload,
-      existingCount,
-      actor: userRole,
-    });
+    if (!authToken) throw new Error('Sesión expirada.');
+    await createTransactionApi(authToken, payload);
+    await refreshLiveState(authToken);
   };
 
   const handleVoidTransaction = async (tx: Transaction, reason: string) => {
-    if (!userRole) return;
-    if (isDemoMode) {
-      const nowIso = new Date().toISOString();
-      const revCount = transactions.filter((t) => t.isReversal).length;
-      const revNum = generateRecordNumber('REV', Number(tx.date.slice(0, 4)), revCount);
-      const revTx: Transaction = {
-        id: safeId('rev'),
-        recordNumber: revNum,
-        type: tx.type === 'ingreso' ? 'egreso' : 'ingreso',
-        status: 'confirmado',
-        isInternalTransfer: tx.isInternalTransfer,
-        isReversal: true,
-        reversedTxId: tx.id,
-        concept: `Reverso ${tx.recordNumber}: ${tx.concept}`,
-        description: `Ajuste contable por anulación. Motivo: ${reason}`,
-        amount: tx.amount,
-        date: nowIso.slice(0, 10),
-        periodKey: getPeriodKey(nowIso.slice(0, 10)),
-        clubId: tx.clubId,
-        categoryId: tx.categoryId,
-        categoryName: tx.categoryName,
-        counterparty: tx.counterparty,
-        paymentMethod: tx.paymentMethod,
-        notes: `Reverso auditable de ${tx.recordNumber}`,
-        createdByUid: userRole.uid,
-        createdByName: userRole.displayName,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-      setTransactions((prev) => [
-        revTx,
-        ...prev.map((item) =>
-          item.id === tx.id
-            ? {
-                ...item,
-                status: 'anulado' as const,
-                notes: `${item.notes ? `${item.notes} | ` : ''}ANULADO: ${reason}`,
-                updatedByUid: userRole.uid,
-                updatedByName: userRole.displayName,
-                updatedAt: nowIso,
-              }
-            : item
-        ),
-      ]);
-      setAuditLogs((prev) => [
-        {
-          id: safeId('aud'),
-          action: 'ANULACION_REVERSO',
-          entityType: 'transaction',
-          entityId: tx.id,
-          clubId: tx.clubId,
-          summary: `Anulación de ${tx.recordNumber} y reverso ${revNum} (${reason})`,
-          beforeSummary: `Estado: confirmado · RD$ ${tx.amount.toFixed(2)}`,
-          afterSummary: `Estado: anulado · Reverso: ${revNum}`,
-          actorUid: userRole.uid,
-          actorName: userRole.displayName,
-          actorRole: userRole.role,
-          createdAt: nowIso,
-        },
-        ...prev,
-      ]);
-      return;
-    }
-
-    const existingCount = transactions.filter((t) => t.isReversal).length;
-    await voidTransactionWithReversalInFirestore({
-      tx,
-      reason,
-      existingCount,
-      actor: userRole,
-    });
+    if (!authToken) throw new Error('Sesión expirada.');
+    await voidTransactionApi(authToken, tx.id, reason);
+    await refreshLiveState(authToken);
   };
 
   const handleCreateTransfer = async (payload: {
@@ -430,105 +263,15 @@ function MainApp() {
     date: string;
     description: string;
   }) => {
-    if (!userRole) return;
-    if (isDemoMode) {
-      const trfId = safeId('trf');
-      const outId = safeId('txout');
-      const inId = safeId('txin');
-      const nowIso = new Date().toISOString();
-      const trfCode = generateRecordNumber('TRF', Number(payload.date.slice(0, 4)), transfers.length);
-      const periodKey = getPeriodKey(payload.date);
-
-      const outTx: Transaction = {
-        id: outId,
-        recordNumber: `${trfCode}-OUT`,
-        type: 'egreso',
-        status: 'confirmado',
-        isInternalTransfer: true,
-        transferId: trfId,
-        isReversal: false,
-        concept: `Transferencia enviada a ${payload.toClubName}`,
-        description: payload.description,
-        amount: payload.amount,
-        date: payload.date,
-        periodKey,
-        clubId: payload.fromClubId,
-        categoryId: 'egr-administracion',
-        categoryName: 'Transferencia interna',
-        counterparty: payload.toClubName,
-        paymentMethod: 'transferencia',
-        createdByUid: userRole.uid,
-        createdByName: userRole.displayName,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-      const inTx: Transaction = {
-        id: inId,
-        recordNumber: `${trfCode}-IN`,
-        type: 'ingreso',
-        status: 'confirmado',
-        isInternalTransfer: true,
-        transferId: trfId,
-        isReversal: false,
-        concept: `Transferencia recibida de ${payload.fromClubName}`,
-        description: payload.description,
-        amount: payload.amount,
-        date: payload.date,
-        periodKey,
-        clubId: payload.toClubId,
-        categoryId: 'ing-otros',
-        categoryName: 'Transferencia interna',
-        counterparty: payload.fromClubName,
-        paymentMethod: 'transferencia',
-        createdByUid: userRole.uid,
-        createdByName: userRole.displayName,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-
-      setTransactions((prev) => [inTx, outTx, ...prev]);
-      setTransfers((prev) => [
-        {
-          id: trfId,
-          transferCode: trfCode,
-          fromClubId: payload.fromClubId,
-          toClubId: payload.toClubId,
-          amount: payload.amount,
-          date: payload.date,
-          periodKey,
-          description: payload.description,
-          status: 'confirmado',
-          outboundTxId: outId,
-          inboundTxId: inId,
-          createdByUid: userRole.uid,
-          createdByName: userRole.displayName,
-          createdAt: nowIso,
-        },
-        ...prev,
-      ]);
-      setAuditLogs((prev) => [
-        {
-          id: safeId('aud'),
-          action: 'TRANSFERENCIA_INTERNA',
-          entityType: 'transfer',
-          entityId: trfId,
-          clubId: payload.fromClubId,
-          summary: `Transferencia ${trfCode} de ${payload.fromClubName} a ${payload.toClubName} por RD$ ${payload.amount.toFixed(2)}`,
-          actorUid: userRole.uid,
-          actorName: userRole.displayName,
-          actorRole: userRole.role,
-          createdAt: nowIso,
-        },
-        ...prev,
-      ]);
-      return;
-    }
-
-    await createAtomicTransferInFirestore({
-      ...payload,
-      existingTransfersCount: transfers.length,
-      actor: userRole,
+    if (!authToken) throw new Error('Sesión expirada.');
+    await createTransferApi(authToken, {
+      fromClubId: payload.fromClubId,
+      toClubId: payload.toClubId,
+      amount: payload.amount,
+      date: payload.date,
+      description: payload.description,
     });
+    await refreshLiveState(authToken);
   };
 
   const handleCreateBudget = async (payload: {
@@ -540,124 +283,78 @@ function MainApp() {
     notes: string;
     items: { categoryId: string; categoryName: string; description: string; allocatedAmount: number }[];
   }) => {
-    if (!userRole) return;
-    if (isDemoMode) {
-      const budgetId = safeId('bud');
-      const nowIso = new Date().toISOString();
-      setBudgets((prev) => [
-        {
-          id: budgetId,
-          name: payload.name,
-          scopeType: payload.scopeType,
-          clubId: payload.clubId,
-          fiscalYear: payload.fiscalYear,
-          allocatedAmount: payload.allocatedAmount,
-          notes: payload.notes,
-          status: 'activo',
-          createdByUid: userRole.uid,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-          items: payload.items.map((it) => ({
-            id: safeId('bi'),
-            budgetId,
-            ...it,
-          })),
-        },
-        ...prev,
-      ]);
-      return;
-    }
-    await createBudgetInFirestore({ ...payload, actor: userRole });
+    if (!authToken) throw new Error('Sesión expirada.');
+    await createBudgetApi(authToken, payload);
+    await refreshLiveState(authToken);
+  };
+
+  const handleCreateUser = async (payload: {
+    username: string;
+    displayName: string;
+    role: RoleType;
+    clubId: string;
+    password: string;
+    active: boolean;
+  }) => {
+    if (!authToken) throw new Error('Sesión expirada.');
+    await createUserApi(authToken, payload);
+    await refreshLiveState(authToken);
   };
 
   const handleUpdateUserRole = async (
     target: UserRoleRecord,
     role: RoleType,
     clubId: string,
-    active: boolean
+    active: boolean,
+    newPassword?: string
   ) => {
-    if (!userRole) return;
-    if (isDemoMode) {
-      const nowIso = new Date().toISOString();
-      setUsers((prev) =>
-        prev.map((u) =>
-          u.uid === target.uid ? { ...u, role, clubId, active, updatedAt: nowIso } : u
-        )
-      );
-      if (target.uid === userRole.uid) {
-        setUserRole({ ...userRole, role, clubId, active, updatedAt: nowIso });
-      }
-      return;
+    if (!userRole || !authToken) throw new Error('Sesión expirada.');
+    await updateUserApi(authToken, target.uid, {
+      role,
+      clubId,
+      active,
+      newPassword,
+    });
+    await refreshLiveState(authToken);
+    if (target.uid === userRole.uid) {
+      setUserRole({ ...userRole, role, clubId, active, updatedAt: new Date().toISOString() });
     }
-    await updateUserRoleInFirestore({ target, role, clubId, active, actor: userRole });
-  };
-
-  const handleSwitchDemoRole = (role: RoleType, clubId: string) => {
-    const matched = users.find((u) => u.role === role && u.clubId === clubId);
-    if (matched) setUserRole(matched);
   };
 
   const handleSaveCategory = async (cat: TransactionCategory) => {
-    if (!userRole) return;
-    if (isDemoMode) {
-      setCategories((prev) => {
-        const exists = prev.some((c) => c.id === cat.id);
-        return exists ? prev.map((c) => (c.id === cat.id ? cat : c)) : [...prev, cat];
-      });
-      return;
-    }
-    await saveCategoryInFirestore(cat, userRole);
+    if (!authToken) throw new Error('Sesión expirada.');
+    await saveCategoryApi(authToken, cat);
+    await refreshLiveState(authToken);
   };
 
   const handleSavePeriod = async (period: AccountingPeriod) => {
-    if (!userRole) return;
-    if (isDemoMode) {
-      const nowIso = new Date().toISOString();
-      const updated: AccountingPeriod = {
-        ...period,
-        ...(period.status === 'cerrado'
-          ? { closedByUid: userRole.uid, closedByName: userRole.displayName, closedAt: nowIso }
-          : {}),
-      };
-      setPeriods((prev) => {
-        const exists = prev.some((p) => p.id === period.id);
-        return exists ? prev.map((p) => (p.id === period.id ? updated : p)) : [updated, ...prev];
-      });
-      return;
-    }
-    await saveAccountingPeriodInFirestore(period, userRole);
+    if (!authToken) throw new Error('Sesión expirada.');
+    await savePeriodApi(authToken, period);
+    await refreshLiveState(authToken);
   };
 
   const handleUpdateOrganization = async (org: Organization) => {
-    if (!userRole) return;
-    if (isDemoMode) {
-      setOrganization({ ...org, updatedAt: new Date().toISOString() });
-      return;
-    }
-    await updateOrganizationInFirestore(org, userRole);
+    if (!authToken) throw new Error('Sesión expirada.');
+    await updateOrganizationApi(authToken, org);
+    await refreshLiveState(authToken);
   };
 
   const handleUpdateOwnProfile = async (displayName: string, phone: string) => {
-    if (!userRole) return;
-    if (isDemoMode) {
-      setUserRole({ ...userRole, displayName });
-      return;
-    }
-    await updateOwnUserProfile(userRole.uid, displayName, phone);
-    setUserRole({ ...userRole, displayName });
+    if (!userRole || !authToken) throw new Error('Sesión expirada.');
+    await updateProfileApi(authToken, { displayName, phone });
+    setUserRole({ ...userRole, displayName, phone });
+    await refreshLiveState(authToken);
   };
 
   const handleFetchAttachment = async (attachmentId: string): Promise<AttachmentRecord | null> => {
-    if (isDemoMode) {
-      return demoAttachments.find((a) => a.id === attachmentId) || null;
-    }
-    return getAttachmentById(attachmentId);
+    if (!authToken) return null;
+    return fetchAttachmentApi(authToken, attachmentId);
   };
 
   const handleExportBackupJson = () => {
     const payload = {
       exportedAt: new Date().toISOString(),
-      mode: isDemoMode ? 'demo_ficticio' : 'produccion',
+      mode: 'produccion',
       organization,
       clubs,
       categories,
@@ -687,8 +384,11 @@ function MainApp() {
   if (!userRole) {
     return (
       <LoginView
-        onGoogleLogin={handleGoogleLogin}
-        onEnterDemo={handleEnterDemo}
+        needsAdminSetup={authStatus.needsAdminSetup}
+        defaultAdminUsername={authStatus.defaultAdminUsername}
+        isEphemeralVercel={authStatus.isEphemeralVercel}
+        onUsernameLogin={handleUsernameLogin}
+        onSetupAdmin={handleSetupAdmin}
         loading={authLoading}
         authError={authError}
       />
@@ -703,7 +403,7 @@ function MainApp() {
             Cuenta pendiente de asignación
           </h1>
           <p className="text-xs text-slate-600 leading-relaxed mb-6">
-            Su cuenta <strong>{userRole.email}</strong> ha sido registrada correctamente, pero un Administrador general debe asignarle su rol y club autorizado en FRANCONIA FINANCE.
+            Su cuenta <strong>@{userRole.username || userRole.email.split('@')[0]}</strong> ha sido registrada correctamente, pero un Administrador general debe asignarle su rol y club autorizado en FRANCONIA FINANCE.
           </p>
           <button
             type="button"
@@ -725,14 +425,12 @@ function MainApp() {
         permissions={permissions}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
-        isDemoMode={isDemoMode}
       />
 
       <div className="flex-1 flex flex-col min-w-0">
         <TopBar
           activeSection={activeSection}
           userRole={userRole}
-          isDemoMode={isDemoMode}
           globalSearch={globalSearch}
           onGlobalSearchChange={setGlobalSearch}
           searchResults={globalSearchResults}
@@ -743,24 +441,6 @@ function MainApp() {
           onSignOut={handleSignOut}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
         />
-
-        {isDemoMode && (
-          <div className="bg-amber-50/90 border-b border-[#E59F25]/40 px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#431019]">
-            <div className="flex items-center gap-2">
-              <FlaskConical className="w-4 h-4 text-[#5B1823] shrink-0" />
-              <span>
-                <strong>Datos ficticios de demostración:</strong> Esta vista utiliza registros de ejemplo aislados en memoria.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleGoogleLogin}
-              className="font-semibold text-[#5B1823] underline hover:text-[#431019] cursor-pointer"
-            >
-              Conectar con cuenta Google real
-            </button>
-          </div>
-        )}
 
         {runtimeError && (
           <div role="alert" className="bg-red-50 border-b border-red-200 px-4 sm:px-6 py-2.5 flex items-center gap-2 text-xs text-red-800">
@@ -864,9 +544,8 @@ function MainApp() {
               clubs={clubs}
               currentUser={userRole}
               permissions={permissions}
-              isDemoMode={isDemoMode}
+              onCreateUser={handleCreateUser}
               onUpdateUserRole={handleUpdateUserRole}
-              onSwitchDemoRole={isDemoMode ? handleSwitchDemoRole : undefined}
             />
           )}
 

@@ -55,6 +55,7 @@ export interface Club {
 
 export interface UserProfile {
   uid: string;
+  username?: string;
   email: string;
   displayName: string;
   phone?: string;
@@ -65,8 +66,10 @@ export interface UserProfile {
 
 export interface UserRoleRecord {
   uid: string;
+  username?: string;
   email: string;
   displayName: string;
+  phone?: string;
   role: RoleType;
   clubId: string;
   active: boolean;

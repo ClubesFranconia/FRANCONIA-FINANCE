@@ -13,7 +13,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { DEFAULT_CATEGORIES, DEFAULT_CLUBS, DEFAULT_ORGANIZATION } from '../data/demoData';
+import { DEFAULT_CATEGORIES, DEFAULT_CLUBS, DEFAULT_ORGANIZATION } from '../lib/defaults';
 import { generateRecordNumber, getPeriodKey } from '../lib/accounting';
 import { db, handleFirestoreError, OperationType, safeId } from '../lib/firebase';
 import type {

@@ -1,23 +1,53 @@
-import React from 'react';
-import { Eye, Lock, ShieldCheck } from 'lucide-react';
+import React, { useState } from 'react';
+import { KeyRound, Lock, ShieldCheck, User } from 'lucide-react';
 
 interface LoginViewProps {
-  onGoogleLogin: () => void;
-  onEnterDemo: () => void;
+  needsAdminSetup: boolean;
+  defaultAdminUsername: string;
+  isEphemeralVercel: boolean;
+  onUsernameLogin: (username: string, password: string) => Promise<void>;
+  onSetupAdmin: (username: string, displayName: string, password: string) => Promise<void>;
   loading: boolean;
   authError: string | null;
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({
-  onGoogleLogin,
-  onEnterDemo,
+  needsAdminSetup,
+  defaultAdminUsername,
+  isEphemeralVercel,
+  onUsernameLogin,
+  onSetupAdmin,
   loading,
   authError,
 }) => {
+  const [username, setUsername] = useState(needsAdminSetup ? defaultAdminUsername : '');
+  const [displayName, setDisplayName] = useState('Administrador General Franconia');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+
+    if (needsAdminSetup) {
+      if (password !== confirmPassword) {
+        setLocalError('Las contraseñas no coinciden.');
+        return;
+      }
+      await onSetupAdmin(username.trim(), displayName.trim(), password);
+      return;
+    }
+
+    await onUsernameLogin(username.trim(), password);
+  };
+
+  const shownError = localError || authError;
+
   return (
-    <div className="min-h-screen bg-slate-50 grid grid-cols-1 lg:grid-cols-12 items-stretch">
+    <div className="min-h-screen bg-[#FAF8F8] grid grid-cols-1 lg:grid-cols-12 items-stretch">
       {/* Columna Izquierda: Acceso Institucional */}
-      <div className="lg:col-span-6 flex flex-col justify-between p-8 sm:p-12 lg:p-16 bg-white border-r border-slate-200">
+      <div className="lg:col-span-6 flex flex-col justify-between p-6 sm:p-8 lg:px-12 lg:py-8 bg-white border-r border-slate-200">
         <div className="flex items-center gap-3.5">
           <img
             src="/assets/aistudio/image_f66ba046.png"
@@ -35,56 +65,130 @@ export const LoginView: React.FC<LoginViewProps> = ({
           </div>
         </div>
 
-        <div className="my-10 max-w-md">
-          <p className="text-xs font-semibold text-[#B91C1C] mb-2">
+        <div className="my-5 max-w-md w-full">
+          <p className="text-xs font-semibold text-[#B91C1C] mb-1.5">
             Plataforma Contable Institucional · Peso Dominicano (DOP)
           </p>
-          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 [text-wrap:balance] mb-4">
-            Gestión financiera transparente para cada club del ministerio.
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance] mb-2.5">
+            {needsAdminSetup
+              ? 'Configura el usuario administrador inicial.'
+              : 'Gestión financiera transparente para cada club.'}
           </h1>
-          <p className="text-sm sm:text-base text-slate-600 leading-relaxed mb-8">
-            Control centralizado de ingresos, egresos, transferencias internas, presupuestos y auditoría contable para Aventureros, Conquistadores y Guías Mayores.
+          <p className="text-sm text-slate-600 leading-relaxed mb-4">
+            {needsAdminSetup
+              ? 'Define el nombre de usuario y contraseña del Administrador General para activar la base de datos y crear luego las cuentas de Javerim, Delfines de Cristo y Hawk’s Holiness.'
+              : 'Ingresa con tu nombre de usuario y contraseña asignados para administrar ingresos, egresos, transferencias y presupuestos.'}
           </p>
 
-          {authError && (
-            <div
-              role="alert"
-              className="mb-6 p-3.5 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800"
-            >
-              {authError}
+          {isEphemeralVercel && (
+            <div className="mb-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+              Aviso de despliegue: Agrega la variable <strong>DATABASE_URL</strong> (PostgreSQL de Neon o Supabase) en Vercel para que los usuarios y movimientos persistan de forma permanente.
             </div>
           )}
 
-          <div className="space-y-3">
+          {shownError && (
+            <div
+              role="alert"
+              className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 leading-relaxed"
+            >
+              {shownError}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-3.5 mb-5">
+            {needsAdminSetup && (
+              <div>
+                <label htmlFor="auth-fullname" className="block text-xs font-medium text-slate-700 mb-1">
+                  Nombre completo del Administrador *
+                </label>
+                <input
+                  id="auth-fullname"
+                  type="text"
+                  required
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#5B1823]"
+                />
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="auth-username" className="block text-xs font-medium text-slate-700 mb-1">
+                Nombre de usuario *
+              </label>
+              <div className="relative">
+                <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="auth-username"
+                  type="text"
+                  required
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="Ej. franconia, javerim, delfines o hawks"
+                  className="w-full pl-9 pr-3.5 py-2 text-sm border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#5B1823]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="auth-password" className="block text-xs font-medium text-slate-700 mb-1">
+                Contraseña *
+              </label>
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="auth-password"
+                  type="password"
+                  required
+                  minLength={6}
+                  autoComplete={needsAdminSetup ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Mínimo 6 caracteres"
+                  className="w-full pl-9 pr-3.5 py-2 text-sm border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#5B1823]"
+                />
+              </div>
+            </div>
+
+            {needsAdminSetup && (
+              <div>
+                <label htmlFor="auth-password-confirm" className="block text-xs font-medium text-slate-700 mb-1">
+                  Confirmar contraseña *
+                </label>
+                <input
+                  id="auth-password-confirm"
+                  type="password"
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Repite tu contraseña"
+                  className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#5B1823]"
+                />
+              </div>
+            )}
+
             <button
-              type="button"
-              onClick={onGoogleLogin}
+              type="submit"
               disabled={loading}
-              className="w-full flex items-center justify-center gap-3 px-5 py-3 bg-[#5B1823] text-white text-sm font-semibold rounded-lg hover:bg-[#431019] disabled:opacity-60 transition-colors cursor-pointer"
+              className="w-full flex items-center justify-center gap-2.5 px-5 py-2.5 bg-[#5B1823] text-white text-sm font-semibold rounded-lg hover:bg-[#431019] disabled:opacity-60 transition-colors cursor-pointer"
             >
               <Lock className="w-4 h-4 text-[#F5B841]" />
-              {loading ? 'Conectando con cuenta institucional...' : 'Iniciar sesión con Google'}
+              {loading
+                ? 'Verificando acceso...'
+                : needsAdminSetup
+                ? 'Crear Administrador y Entrar'
+                : 'Iniciar sesión'}
             </button>
+          </form>
 
-            <button
-              type="button"
-              onClick={onEnterDemo}
-              disabled={loading}
-              className="w-full flex items-center justify-center gap-2.5 px-5 py-3 bg-white text-[#431019] border border-slate-300 text-sm font-medium rounded-lg hover:bg-amber-50/40 transition-colors cursor-pointer"
-            >
-              <Eye className="w-4 h-4 text-[#5B1823]" />
-              Explorar Modo Demostración (Datos Ficticios)
-            </button>
-          </div>
-
-          <div className="mt-8 pt-6 border-t border-slate-200 space-y-2 text-xs text-slate-500">
+          <div className="mt-5 pt-4 border-t border-slate-200 space-y-1.5 text-xs text-slate-500">
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-[#5B1823] shrink-0" />
-              <span>Control de acceso por roles (RBAC) y trazabilidad inmutable de movimientos.</span>
+              <span>Control de acceso por usuario, contraseña cifrada y permisos RBAC por club.</span>
             </div>
-            <p className="text-slate-500">
-              Nota: El modo demostración utiliza datos ficticios en memoria sin afectar la base de datos institucional real.
-            </p>
           </div>
         </div>
 
@@ -94,7 +198,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
       </div>
 
       {/* Columna Derecha: Visual Arquitectónico Institucional */}
-      <div className="hidden lg:block lg:col-span-6 relative bg-[#431019] overflow-hidden">
+      <div className="hidden lg:block lg:col-span-6 lg:sticky lg:top-0 lg:h-screen relative bg-[#431019] overflow-hidden">
         <img
           src="/src/assets/images/franconia_atrium_1795923710516.jpg"
           alt="Atrio institucional luminoso con arquitectura en piedra travertino"
