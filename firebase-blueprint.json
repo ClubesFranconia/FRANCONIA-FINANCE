@@ -1,0 +1,295 @@
+{
+  "entities": {
+    "Organization": {
+      "title": "Organization",
+      "description": "Configuración institucional del Ministerio de Clubes Franconia",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "churchName": { "type": "string", "maxLength": 140 },
+        "association": { "type": "string", "maxLength": 140 },
+        "currency": { "type": "string", "enum": ["DOP"] },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "fiscalYear": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "churchName", "association", "currency", "timezone", "fiscalYear"]
+    },
+    "Club": {
+      "title": "Club",
+      "description": "Entidades organizacionales (Ministerio superior y clubes)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "shortName": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "type": { "type": "string", "enum": ["ministerio", "aventureros", "conquistadores", "guias_mayores"] },
+        "isParentEntity": { "type": "boolean" },
+        "directorName": { "type": "string", "maxLength": 100 },
+        "treasurerName": { "type": "string", "maxLength": 100 },
+        "active": { "type": "boolean" }
+      },
+      "required": ["id", "name", "shortName", "type", "isParentEntity", "active"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil de usuario autenticado",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "active"]
+    },
+    "UserRole": {
+      "title": "UserRole",
+      "description": "Asignación autoritativa de rol y club para control de acceso (RBAC)",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin_general", "tesorero_general", "director_club", "tesorero_club", "pendiente"] },
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "active": { "type": "boolean" },
+        "assignedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "clubId", "active"]
+    },
+    "TransactionCategory": {
+      "title": "TransactionCategory",
+      "description": "Categorías contables de ingresos y egresos",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "type": { "type": "string", "enum": ["ingreso", "egreso"] },
+        "description": { "type": "string", "maxLength": 240 },
+        "active": { "type": "boolean" }
+      },
+      "required": ["id", "name", "type", "active"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Movimiento financiero (ingreso o egreso, incluyendo patas de transferencia y reversos)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordNumber": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "type": { "type": "string", "enum": ["ingreso", "egreso"] },
+        "status": { "type": "string", "enum": ["confirmado", "anulado"] },
+        "isInternalTransfer": { "type": "boolean" },
+        "transferId": { "type": "string", "maxLength": 128 },
+        "isReversal": { "type": "boolean" },
+        "reversedTxId": { "type": "string", "maxLength": 128 },
+        "concept": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 500 },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "periodKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "categoryId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "categoryName": { "type": "string", "maxLength": 80 },
+        "counterparty": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "paymentMethod": { "type": "string", "enum": ["efectivo", "transferencia", "deposito", "otro"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "attachmentName": { "type": "string", "maxLength": 160 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "recordNumber", "type", "status", "isInternalTransfer", "isReversal", "concept", "amount", "date", "periodKey", "clubId", "categoryId", "categoryName", "counterparty", "paymentMethod", "createdByUid", "createdByName"]
+    },
+    "Transfer": {
+      "title": "Transfer",
+      "description": "Transferencia interna entre clubes y/o el Ministerio Franconia",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "transferCode": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "fromClubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toClubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "periodKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "description": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "status": { "type": "string", "enum": ["confirmado", "anulado"] },
+        "outboundTxId": { "type": "string", "maxLength": 128 },
+        "inboundTxId": { "type": "string", "maxLength": 128 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "transferCode", "fromClubId", "toClubId", "amount", "date", "periodKey", "description", "status", "outboundTxId", "inboundTxId", "createdByUid", "createdByName"]
+    },
+    "Budget": {
+      "title": "Budget",
+      "description": "Presupuesto por club, actividad, campamento, camporee o año fiscal",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "scopeType": { "type": "string", "enum": ["club", "actividad", "campamento", "camporee", "anual"] },
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fiscalYear": { "type": "integer" },
+        "allocatedAmount": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["activo", "cerrado"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "scopeType", "clubId", "fiscalYear", "allocatedAmount", "status", "createdByUid"]
+    },
+    "BudgetItem": {
+      "title": "BudgetItem",
+      "description": "Partida o rubro presupuestario vinculado a una categoría",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "budgetId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "categoryId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "categoryName": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "allocatedAmount": { "type": "number" }
+      },
+      "required": ["id", "budgetId", "categoryId", "categoryName", "description", "allocatedAmount"]
+    },
+    "Attachment": {
+      "title": "Attachment",
+      "description": "Comprobante de pago o factura adjunta",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "mimeType": { "type": "string", "maxLength": 80 },
+        "sizeBytes": { "type": "integer" },
+        "previewData": { "type": "string", "maxLength": 450000 },
+        "entityType": { "type": "string", "enum": ["transaction", "transfer"] },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploadedByUid": { "type": "string", "maxLength": 128 },
+        "uploadedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fileName", "mimeType", "sizeBytes", "entityType", "entityId", "clubId", "uploadedByUid"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Registro inmutable de auditoría de operaciones financieras y administrativas",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "maxLength": 64 },
+        "entityType": { "type": "string", "maxLength": 64 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "summary": { "type": "string", "maxLength": 300 },
+        "beforeSummary": { "type": "string", "maxLength": 500 },
+        "afterSummary": { "type": "string", "maxLength": 500 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "action", "entityType", "entityId", "clubId", "summary", "actorUid", "actorName", "actorRole"]
+    },
+    "AccountingPeriod": {
+      "title": "AccountingPeriod",
+      "description": "Control de cierres contables mensuales y anuales",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "periodKey": { "type": "string", "maxLength": 16 },
+        "periodType": { "type": "string", "enum": ["mensual", "anual"] },
+        "year": { "type": "integer" },
+        "month": { "type": "integer" },
+        "status": { "type": "string", "enum": ["abierto", "cerrado"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "closedByUid": { "type": "string", "maxLength": 128 },
+        "closedByName": { "type": "string", "maxLength": 120 },
+        "closedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "periodKey", "periodType", "year", "status"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Notificaciones de actividad financiera y alertas presupuestarias",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 300 },
+        "severity": { "type": "string", "enum": ["info", "warning", "alert"] },
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "message", "severity", "clubId", "createdByUid"]
+    }
+  },
+  "firestore": {
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Organización principal (Ministerio de Clubes Franconia)"
+    },
+    "/clubs/{clubId}": {
+      "schema": { "$ref": "#/entities/Club" },
+      "description": "Catálogo de clubes y entidad ministerial"
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Perfiles privados de usuarios"
+    },
+    "/user_roles/{uid}": {
+      "schema": { "$ref": "#/entities/UserRole" },
+      "description": "Asignación de roles RBAC y club por usuario"
+    },
+    "/transaction_categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/TransactionCategory" },
+      "description": "Categorías de ingresos y egresos"
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Libro mayor de ingresos y egresos"
+    },
+    "/transfers/{transferId}": {
+      "schema": { "$ref": "#/entities/Transfer" },
+      "description": "Registro de transferencias internas entre clubes"
+    },
+    "/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/Budget" },
+      "description": "Presupuestos por club, actividad o año"
+    },
+    "/budgets/{budgetId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/BudgetItem" },
+      "description": "Partidas detalladas de presupuesto"
+    },
+    "/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/Attachment" },
+      "description": "Comprobantes adjuntos de movimientos"
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Bitácora inmutable de auditoría"
+    },
+    "/accounting_periods/{periodId}": {
+      "schema": { "$ref": "#/entities/AccountingPeriod" },
+      "description": "Períodos contables y cierres"
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Alertas y notificaciones de actividad"
+    }
+  }
+}

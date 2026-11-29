@@ -1,0 +1,6 @@
+{
+  "name": "FRANCONIA FINANCE",
+  "description": "Sistema de Contabilidad y Gestión Financiera del Ministerio de Clubes Franconia — Iglesia Adventista del Séptimo Día, Asociación Dominicana del Sureste.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

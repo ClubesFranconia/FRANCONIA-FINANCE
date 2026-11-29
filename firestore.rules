@@ -1,0 +1,478 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Cierre por defecto
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitivas globales ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == '2023-0044@unad.edu.do';
+    }
+
+    function roleDocPath() {
+      return /databases/$(database)/documents/user_roles/$(request.auth.uid);
+    }
+
+    function hasRoleDoc() {
+      return exists(roleDocPath());
+    }
+
+    function roleData() {
+      return get(roleDocPath()).data;
+    }
+
+    function isActiveMember() {
+      return hasRoleDoc() && roleData().active == true;
+    }
+
+    function isAdminGeneral() {
+      return isBootstrappedAdmin() || (isVerifiedUser() && isActiveMember() && roleData().role == 'admin_general');
+    }
+
+    function isTesoreroGeneral() {
+      return isVerifiedUser() && isActiveMember() && roleData().role == 'tesorero_general';
+    }
+
+    function isGlobalFinance() {
+      return isAdminGeneral() || isTesoreroGeneral();
+    }
+
+    function isDirectorClub() {
+      return isVerifiedUser() && isActiveMember() && roleData().role == 'director_club';
+    }
+
+    function isTesoreroClub() {
+      return isVerifiedUser() && isActiveMember() && roleData().role == 'tesorero_club';
+    }
+
+    function canReadClub(clubId) {
+      return isGlobalFinance() || ((isDirectorClub() || isTesoreroClub()) && roleData().clubId == clubId);
+    }
+
+    function canWriteClub(clubId) {
+      return isGlobalFinance() || (isTesoreroClub() && roleData().clubId == clubId);
+    }
+
+    // --- Validadores de Esquema ---
+    function isValidOrganization(data) {
+      return data.keys().hasAll(['id', 'name', 'churchName', 'association', 'currency', 'timezone', 'fiscalYear'])
+        && data.keys().hasOnly(['id', 'name', 'churchName', 'association', 'currency', 'timezone', 'fiscalYear', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 140
+        && data.churchName is string && data.churchName.size() >= 2 && data.churchName.size() <= 140
+        && data.association is string && data.association.size() >= 2 && data.association.size() <= 140
+        && data.currency == 'DOP'
+        && data.timezone is string && data.timezone.size() >= 3 && data.timezone.size() <= 64
+        && data.fiscalYear is int && data.fiscalYear >= 2020 && data.fiscalYear <= 2100;
+    }
+
+    function isValidClub(data) {
+      return data.keys().hasAll(['id', 'name', 'shortName', 'type', 'isParentEntity', 'active'])
+        && data.keys().hasOnly(['id', 'name', 'shortName', 'type', 'isParentEntity', 'directorName', 'treasurerName', 'active'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.shortName is string && data.shortName.size() >= 2 && data.shortName.size() <= 40
+        && data.type in ['ministerio', 'aventureros', 'conquistadores', 'guias_mayores']
+        && data.isParentEntity is bool
+        && data.active is bool
+        && (!('directorName' in data) || (data.directorName is string && data.directorName.size() <= 100))
+        && (!('treasurerName' in data) || (data.treasurerName is string && data.treasurerName.size() <= 100));
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'phone', 'active', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.active is bool
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40));
+    }
+
+    function isValidUserRole(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'clubId', 'active', 'assignedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'clubId', 'active', 'assignedByUid', 'updatedAt'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['admin_general', 'tesorero_general', 'director_club', 'tesorero_club', 'pendiente']
+        && isValidId(data.clubId)
+        && data.active is bool
+        && data.assignedByUid is string && data.assignedByUid.size() <= 128;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['id', 'name', 'type', 'active'])
+        && data.keys().hasOnly(['id', 'name', 'type', 'description', 'active'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.type in ['ingreso', 'egreso']
+        && data.active is bool
+        && (!('description' in data) || (data.description is string && data.description.size() <= 240));
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'id', 'recordNumber', 'type', 'status', 'isInternalTransfer', 'isReversal',
+          'concept', 'amount', 'date', 'periodKey', 'clubId', 'categoryId', 'categoryName',
+          'counterparty', 'paymentMethod', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'recordNumber', 'type', 'status', 'isInternalTransfer', 'transferId',
+          'isReversal', 'reversedTxId', 'concept', 'description', 'amount', 'date',
+          'periodKey', 'clubId', 'categoryId', 'categoryName', 'counterparty',
+          'paymentMethod', 'notes', 'attachmentId', 'attachmentName',
+          'createdByUid', 'createdByName', 'createdAt', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.recordNumber is string && data.recordNumber.size() >= 4 && data.recordNumber.size() <= 32
+        && data.type in ['ingreso', 'egreso']
+        && data.status in ['confirmado', 'anulado']
+        && data.isInternalTransfer is bool
+        && data.isReversal is bool
+        && data.concept is string && data.concept.size() >= 2 && data.concept.size() <= 140
+        && data.amount is number && data.amount > 0 && data.amount <= 100000000
+        && data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.periodKey is string && data.periodKey.matches('^\\d{4}-\\d{2}$')
+        && isValidId(data.clubId)
+        && isValidId(data.categoryId)
+        && data.categoryName is string && data.categoryName.size() >= 2 && data.categoryName.size() <= 80
+        && data.counterparty is string && data.counterparty.size() >= 2 && data.counterparty.size() <= 140
+        && data.paymentMethod in ['efectivo', 'transferencia', 'deposito', 'otro']
+        && data.createdByUid is string && data.createdByUid.size() <= 128
+        && data.createdByName is string && data.createdByName.size() <= 120
+        && (!('transferId' in data) || data.transferId == null || (data.transferId is string && data.transferId.size() <= 128))
+        && (!('reversedTxId' in data) || data.reversedTxId == null || (data.reversedTxId is string && data.reversedTxId.size() <= 128))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && (!('attachmentId' in data) || data.attachmentId == null || (data.attachmentId is string && data.attachmentId.size() <= 128))
+        && (!('attachmentName' in data) || data.attachmentName == null || (data.attachmentName is string && data.attachmentName.size() <= 160))
+        && (!('updatedByUid' in data) || (data.updatedByUid is string && data.updatedByUid.size() <= 128))
+        && (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 120));
+    }
+
+    function isValidTransfer(data) {
+      return data.keys().hasAll([
+          'id', 'transferCode', 'fromClubId', 'toClubId', 'amount', 'date',
+          'periodKey', 'description', 'status', 'outboundTxId', 'inboundTxId',
+          'createdByUid', 'createdByName', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'transferCode', 'fromClubId', 'toClubId', 'amount', 'date',
+          'periodKey', 'description', 'status', 'outboundTxId', 'inboundTxId',
+          'createdByUid', 'createdByName', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.transferCode is string && data.transferCode.size() >= 4 && data.transferCode.size() <= 32
+        && isValidId(data.fromClubId) && isValidId(data.toClubId)
+        && data.fromClubId != data.toClubId
+        && data.amount is number && data.amount > 0 && data.amount <= 100000000
+        && data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.periodKey is string && data.periodKey.matches('^\\d{4}-\\d{2}$')
+        && data.description is string && data.description.size() >= 2 && data.description.size() <= 400
+        && data.status in ['confirmado', 'anulado']
+        && isValidId(data.outboundTxId) && isValidId(data.inboundTxId)
+        && data.createdByUid is string && data.createdByUid.size() <= 128
+        && data.createdByName is string && data.createdByName.size() <= 120;
+    }
+
+    function isValidBudget(data) {
+      return data.keys().hasAll(['id', 'name', 'scopeType', 'clubId', 'fiscalYear', 'allocatedAmount', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'scopeType', 'clubId', 'fiscalYear', 'allocatedAmount', 'notes', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 140
+        && data.scopeType in ['club', 'actividad', 'campamento', 'camporee', 'anual']
+        && isValidId(data.clubId)
+        && data.fiscalYear is int && data.fiscalYear >= 2020 && data.fiscalYear <= 2100
+        && data.allocatedAmount is number && data.allocatedAmount > 0 && data.allocatedAmount <= 100000000
+        && data.status in ['activo', 'cerrado']
+        && data.createdByUid is string && data.createdByUid.size() <= 128
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 400));
+    }
+
+    function isValidBudgetItem(data, budgetId) {
+      return data.keys().hasAll(['id', 'budgetId', 'categoryId', 'categoryName', 'description', 'allocatedAmount'])
+        && data.keys().hasOnly(['id', 'budgetId', 'categoryId', 'categoryName', 'description', 'allocatedAmount'])
+        && isValidId(data.id)
+        && data.budgetId == budgetId
+        && isValidId(data.categoryId)
+        && data.categoryName is string && data.categoryName.size() >= 2 && data.categoryName.size() <= 80
+        && data.description is string && data.description.size() >= 2 && data.description.size() <= 140
+        && data.allocatedAmount is number && data.allocatedAmount > 0 && data.allocatedAmount <= 100000000;
+    }
+
+    function isValidAttachment(data) {
+      return data.keys().hasAll(['id', 'fileName', 'mimeType', 'sizeBytes', 'entityType', 'entityId', 'clubId', 'uploadedByUid', 'uploadedAt'])
+        && data.keys().hasOnly(['id', 'fileName', 'mimeType', 'sizeBytes', 'previewData', 'entityType', 'entityId', 'clubId', 'uploadedByUid', 'uploadedAt'])
+        && isValidId(data.id)
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 160
+        && data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 80
+        && data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 5000000
+        && data.entityType in ['transaction', 'transfer']
+        && isValidId(data.entityId)
+        && isValidId(data.clubId)
+        && data.uploadedByUid is string && data.uploadedByUid.size() <= 128
+        && (!('previewData' in data) || (data.previewData is string && data.previewData.size() <= 450000));
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'action', 'entityType', 'entityId', 'clubId', 'summary', 'actorUid', 'actorName', 'actorRole', 'createdAt'])
+        && data.keys().hasOnly(['id', 'action', 'entityType', 'entityId', 'clubId', 'summary', 'beforeSummary', 'afterSummary', 'actorUid', 'actorName', 'actorRole', 'createdAt'])
+        && isValidId(data.id)
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 64
+        && data.entityType is string && data.entityType.size() >= 2 && data.entityType.size() <= 64
+        && data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128
+        && isValidId(data.clubId)
+        && data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 300
+        && data.actorUid is string && data.actorUid.size() <= 128
+        && data.actorName is string && data.actorName.size() <= 120
+        && data.actorRole is string && data.actorRole.size() <= 40
+        && (!('beforeSummary' in data) || (data.beforeSummary is string && data.beforeSummary.size() <= 500))
+        && (!('afterSummary' in data) || (data.afterSummary is string && data.afterSummary.size() <= 500));
+    }
+
+    function isValidAccountingPeriod(data) {
+      return data.keys().hasAll(['id', 'periodKey', 'periodType', 'year', 'status'])
+        && data.keys().hasOnly(['id', 'periodKey', 'periodType', 'year', 'month', 'status', 'notes', 'closedByUid', 'closedByName', 'closedAt'])
+        && isValidId(data.id)
+        && data.periodKey is string && data.periodKey.size() >= 4 && data.periodKey.size() <= 16
+        && data.periodType in ['mensual', 'anual']
+        && data.year is int && data.year >= 2020 && data.year <= 2100
+        && data.status in ['abierto', 'cerrado']
+        && (!('month' in data) || (data.month is int && data.month >= 1 && data.month <= 12))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
+        && (!('closedByUid' in data) || (data.closedByUid is string && data.closedByUid.size() <= 128))
+        && (!('closedByName' in data) || (data.closedByName is string && data.closedByName.size() <= 120));
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'title', 'message', 'severity', 'clubId', 'createdByUid', 'createdAt'])
+        && data.keys().hasOnly(['id', 'title', 'message', 'severity', 'clubId', 'createdByUid', 'createdAt'])
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.message is string && data.message.size() >= 2 && data.message.size() <= 300
+        && data.severity in ['info', 'warning', 'alert']
+        && isValidId(data.clubId)
+        && data.createdByUid is string && data.createdByUid.size() <= 128;
+    }
+
+    // --- Verificación de conectividad ---
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // --- Organización ---
+    match /organizations/{orgId} {
+      allow get: if isVerifiedUser() && isValidId(orgId);
+      allow list: if isVerifiedUser() && resource.data.id is string;
+      allow create, update: if isAdminGeneral() && isValidId(orgId) && isValidOrganization(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // --- Clubes ---
+    match /clubs/{clubId} {
+      allow get: if isVerifiedUser() && isValidId(clubId);
+      allow list: if isVerifiedUser() && resource.data.active is bool;
+      allow create, update: if isAdminGeneral() && isValidId(clubId) && isValidClub(incoming());
+      allow delete: if false;
+    }
+
+    // --- Perfiles de Usuario (PII aislado) ---
+    match /users/{uid} {
+      allow get: if isVerifiedUser() && isValidId(uid) && (request.auth.uid == uid || isGlobalFinance());
+      allow list: if isVerifiedUser() && (isGlobalFinance() || resource.data.uid == request.auth.uid);
+      allow create: if isVerifiedUser() && isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (request.auth.uid == uid || isAdminGeneral());
+      allow update: if isVerifiedUser() && isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && ((request.auth.uid == uid && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'updatedAt'])) || isAdminGeneral());
+      allow delete: if false;
+    }
+
+    // --- Roles RBAC ---
+    match /user_roles/{uid} {
+      allow get: if isVerifiedUser() && isValidId(uid) && (request.auth.uid == uid || isGlobalFinance());
+      allow list: if isVerifiedUser() && (isGlobalFinance() || resource.data.uid == request.auth.uid);
+      allow create: if isVerifiedUser() && isValidId(uid)
+        && isValidUserRole(incoming(), uid)
+        && incoming().updatedAt == request.time
+        && (
+          isAdminGeneral()
+          || (request.auth.uid == uid && isBootstrappedAdmin() && incoming().role == 'admin_general')
+          || (request.auth.uid == uid && incoming().role == 'pendiente' && incoming().active == false && incoming().assignedByUid == uid)
+        );
+      allow update: if isAdminGeneral() && isValidId(uid)
+        && isValidUserRole(incoming(), uid)
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // --- Categorías Contables ---
+    match /transaction_categories/{categoryId} {
+      allow get: if isVerifiedUser() && isValidId(categoryId);
+      allow list: if isVerifiedUser() && resource.data.active is bool;
+      allow create, update: if isAdminGeneral() && isValidId(categoryId) && isValidCategory(incoming());
+      allow delete: if false;
+    }
+
+    // --- Transacciones (Ingresos y Egresos) ---
+    match /transactions/{txId} {
+      allow get: if isVerifiedUser() && isValidId(txId) && canReadClub(resource.data.clubId);
+      allow list: if isVerifiedUser() && canReadClub(resource.data.clubId);
+      allow create: if isVerifiedUser() && isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().status == 'confirmado'
+        && exists(/databases/$(database)/documents/clubs/$(incoming().clubId))
+        && canWriteClub(incoming().clubId);
+      allow update: if isVerifiedUser() && isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().clubId == existing().clubId
+        && incoming().amount == existing().amount
+        && incoming().type == existing().type
+        && incoming().updatedAt == request.time
+        && existing().status == 'confirmado'
+        && incoming().status == 'anulado'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedByUid', 'updatedByName', 'updatedAt'])
+        && incoming().updatedByUid == request.auth.uid
+        && canWriteClub(existing().clubId);
+      allow delete: if false;
+    }
+
+    // --- Transferencias entre Clubes ---
+    match /transfers/{transferId} {
+      allow get: if isVerifiedUser() && isValidId(transferId)
+        && (isGlobalFinance() || canReadClub(resource.data.fromClubId) || canReadClub(resource.data.toClubId));
+      allow list: if isVerifiedUser()
+        && (isGlobalFinance() || canReadClub(resource.data.fromClubId) || canReadClub(resource.data.toClubId));
+      allow create: if isVerifiedUser() && isValidId(transferId)
+        && isValidTransfer(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().status == 'confirmado'
+        && exists(/databases/$(database)/documents/clubs/$(incoming().fromClubId))
+        && exists(/databases/$(database)/documents/clubs/$(incoming().toClubId))
+        && existsAfter(/databases/$(database)/documents/transactions/$(incoming().outboundTxId))
+        && existsAfter(/databases/$(database)/documents/transactions/$(incoming().inboundTxId))
+        && canWriteClub(incoming().fromClubId);
+      allow update: if isGlobalFinance() && isValidId(transferId)
+        && isValidTransfer(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdByUid == existing().createdByUid
+        && existing().status == 'confirmado'
+        && incoming().status == 'anulado'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if false;
+    }
+
+    // --- Presupuestos y Partidas ---
+    match /budgets/{budgetId} {
+      allow get: if isVerifiedUser() && isValidId(budgetId) && canReadClub(resource.data.clubId);
+      allow list: if isVerifiedUser() && canReadClub(resource.data.clubId);
+      allow create: if isVerifiedUser() && isValidId(budgetId)
+        && isValidBudget(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/clubs/$(incoming().clubId))
+        && canWriteClub(incoming().clubId);
+      allow update: if isVerifiedUser() && isValidId(budgetId)
+        && isValidBudget(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().updatedAt == request.time
+        && canWriteClub(existing().clubId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'scopeType', 'fiscalYear', 'allocatedAmount', 'notes', 'status', 'updatedAt']);
+      allow delete: if false;
+
+      match /items/{itemId} {
+        allow get: if isVerifiedUser() && isValidId(budgetId) && isValidId(itemId)
+          && canReadClub(get(/databases/$(database)/documents/budgets/$(budgetId)).data.clubId);
+        allow list: if isVerifiedUser() && isValidId(budgetId)
+          && canReadClub(get(/databases/$(database)/documents/budgets/$(budgetId)).data.clubId);
+        allow create, update: if isVerifiedUser() && isValidId(budgetId) && isValidId(itemId)
+          && isValidBudgetItem(incoming(), budgetId)
+          && canWriteClub(get(/databases/$(database)/documents/budgets/$(budgetId)).data.clubId);
+        allow delete: if isGlobalFinance() && isValidId(budgetId) && isValidId(itemId);
+      }
+    }
+
+    // --- Comprobantes Adjuntos ---
+    match /attachments/{attachmentId} {
+      allow get: if isVerifiedUser() && isValidId(attachmentId) && canReadClub(resource.data.clubId);
+      allow list: if isVerifiedUser() && canReadClub(resource.data.clubId);
+      allow create: if isVerifiedUser() && isValidId(attachmentId)
+        && isValidAttachment(incoming())
+        && incoming().uploadedByUid == request.auth.uid
+        && incoming().uploadedAt == request.time
+        && canWriteClub(incoming().clubId);
+      allow update, delete: if false;
+    }
+
+    // --- Auditoría Inmutable ---
+    match /audit_logs/{logId} {
+      allow get: if isVerifiedUser() && isValidId(logId) && (isGlobalFinance() || canReadClub(resource.data.clubId));
+      allow list: if isVerifiedUser() && (isGlobalFinance() || canReadClub(resource.data.clubId));
+      allow create: if isVerifiedUser() && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // --- Períodos Contables y Cierres ---
+    match /accounting_periods/{periodId} {
+      allow get: if isVerifiedUser() && isValidId(periodId);
+      allow list: if isVerifiedUser() && resource.data.status in ['abierto', 'cerrado'];
+      allow create, update: if isGlobalFinance() && isValidId(periodId) && isValidAccountingPeriod(incoming());
+      allow delete: if false;
+    }
+
+    // --- Notificaciones ---
+    match /notifications/{notifId} {
+      allow get: if isVerifiedUser() && isValidId(notifId)
+        && (resource.data.clubId == 'all' || canReadClub(resource.data.clubId));
+      allow list: if isVerifiedUser()
+        && (resource.data.clubId == 'all' || canReadClub(resource.data.clubId));
+      allow create: if isVerifiedUser() && isValidId(notifId)
+        && isValidNotification(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}
