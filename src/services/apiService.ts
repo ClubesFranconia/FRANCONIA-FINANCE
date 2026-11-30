@@ -1,5 +1,6 @@
 import type {
   AccountingPeriod,
+  AccountType,
   AppNotification,
   AttachmentRecord,
   AuditLog,
@@ -117,6 +118,7 @@ export function createTransactionApi(
     categoryName: string;
     counterparty: string;
     paymentMethod: PaymentMethod;
+    accountType?: AccountType;
     notes: string;
     allowClosedPeriodOverride?: boolean;
     attachment?: { fileName: string; mimeType: string; sizeBytes: number; previewData?: string };
@@ -164,6 +166,8 @@ export function createTransferApi(
   payload: {
     fromClubId: string;
     toClubId: string;
+    fromAccountType?: AccountType;
+    toAccountType?: AccountType;
     amount: number;
     date: string;
     description: string;

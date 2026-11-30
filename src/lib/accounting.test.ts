@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeAccountBalances,
   computeBudgetMetrics,
   computeClubBalances,
   computeFinancialSummary,
+  filterTransactions,
   formatDOP,
   generateRecordNumber,
   getRolePermissions,
@@ -230,4 +232,108 @@ test('computeBudgetMetrics calculates 80% warning and >=100% exceeded alerts', (
 test('formatDOP and generateRecordNumber format cleanly', () => {
   assert.equal(formatDOP(12500.5).startsWith('RD$ '), true);
   assert.equal(generateRecordNumber('ING', 2026, 7), 'ING-2026-0008');
+});
+
+test('validateTransferInput allows same-club transfer between Caja General and Caja Chica', () => {
+  const clubTreasurer = getRolePermissions('tesorero_club', 'conquistadores-javerim');
+
+  const replenishOk = validateTransferInput(
+    {
+      fromClubId: 'conquistadores-javerim',
+      toClubId: 'conquistadores-javerim',
+      fromAccountType: 'caja_general',
+      toAccountType: 'caja_chica',
+      amount: 2500,
+      date: '2026-11-20',
+      description: 'Reposición de Caja Chica',
+    },
+    [],
+    clubTreasurer
+  );
+  assert.equal(replenishOk.valid, true);
+
+  const sameAccountRejected = validateTransferInput(
+    {
+      fromClubId: 'conquistadores-javerim',
+      toClubId: 'conquistadores-javerim',
+      fromAccountType: 'caja_chica',
+      toAccountType: 'caja_chica',
+      amount: 500,
+      date: '2026-11-20',
+      description: 'Inválido',
+    },
+    [],
+    clubTreasurer
+  );
+  assert.equal(sameAccountRejected.valid, false);
+});
+
+test('computeAccountBalances and account filtering track Caja General and Caja Chica accurately', () => {
+  const accountTxs: Transaction[] = [
+    {
+      ...SAMPLE_TXS[0],
+      id: 'acc-1',
+      clubId: 'ministerio-franconia',
+      type: 'ingreso',
+      amount: 10000,
+      accountType: 'caja_general',
+      isInternalTransfer: false,
+    },
+    {
+      ...SAMPLE_TXS[2],
+      id: 'acc-2',
+      clubId: 'ministerio-franconia',
+      type: 'egreso',
+      amount: 2500,
+      accountType: 'caja_general',
+      isInternalTransfer: true,
+    },
+    {
+      ...SAMPLE_TXS[3],
+      id: 'acc-3',
+      clubId: 'ministerio-franconia',
+      type: 'ingreso',
+      amount: 2500,
+      accountType: 'caja_chica',
+      isInternalTransfer: true,
+    },
+    {
+      ...SAMPLE_TXS[1],
+      id: 'acc-4',
+      clubId: 'ministerio-franconia',
+      type: 'egreso',
+      amount: 500,
+      accountType: 'caja_chica',
+      isInternalTransfer: false,
+    },
+  ];
+
+  const accSummary = computeAccountBalances(accountTxs, DEFAULT_FILTERS);
+  assert.equal(accSummary.cajaGeneralIncome, 10000);
+  assert.equal(accSummary.cajaGeneralExpense, 2500);
+  assert.equal(accSummary.cajaGeneralBalance, 7500);
+  assert.equal(accSummary.cajaChicaIncome, 2500);
+  assert.equal(accSummary.cajaChicaExpense, 500);
+  assert.equal(accSummary.cajaChicaBalance, 2000);
+  assert.equal(accSummary.totalBalance, 9500);
+
+  const cajaChicaOnly = filterTransactions(accountTxs, {
+    ...DEFAULT_FILTERS,
+    accountType: 'caja_chica',
+  });
+  assert.equal(cajaChicaOnly.length, 2);
+
+  const summaryCajaChica = computeFinancialSummary(
+    accountTxs,
+    { ...DEFAULT_FILTERS, accountType: 'caja_chica' },
+    '2026-11'
+  );
+  assert.equal(summaryCajaChica.totalIncome, 2500);
+  assert.equal(summaryCajaChica.totalExpense, 500);
+  assert.equal(summaryCajaChica.netBalance, 2000);
+
+  const clubBalances = computeClubBalances([CLUBS[0]], accountTxs);
+  assert.equal(clubBalances[0].cajaGeneralBalance, 7500);
+  assert.equal(clubBalances[0].cajaChicaBalance, 2000);
+  assert.equal(clubBalances[0].balance, 9500);
 });

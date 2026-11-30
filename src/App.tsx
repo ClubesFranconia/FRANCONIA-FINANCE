@@ -40,6 +40,7 @@ import {
 } from './services/apiService';
 import type {
   AccountingPeriod,
+  AccountType,
   AppNotification,
   AttachmentRecord,
   AuditLog,
@@ -96,6 +97,7 @@ function MainApp() {
     year: '2026',
     clubId: 'all',
     categoryId: 'all',
+    accountType: 'all',
   });
 
   const loadAuthStatus = useCallback(async () => {
@@ -239,6 +241,7 @@ function MainApp() {
     categoryName: string;
     counterparty: string;
     paymentMethod: PaymentMethod;
+    accountType?: AccountType;
     notes: string;
     allowClosedPeriodOverride?: boolean;
     attachment?: { fileName: string; mimeType: string; sizeBytes: number; previewData?: string };
@@ -259,6 +262,8 @@ function MainApp() {
     fromClubName: string;
     toClubId: string;
     toClubName: string;
+    fromAccountType?: AccountType;
+    toAccountType?: AccountType;
     amount: number;
     date: string;
     description: string;
@@ -267,6 +272,8 @@ function MainApp() {
     await createTransferApi(authToken, {
       fromClubId: payload.fromClubId,
       toClubId: payload.toClubId,
+      fromAccountType: payload.fromAccountType,
+      toAccountType: payload.toAccountType,
       amount: payload.amount,
       date: payload.date,
       description: payload.description,

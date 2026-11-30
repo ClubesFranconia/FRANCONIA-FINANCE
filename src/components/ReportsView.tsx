@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Download, FileSpreadsheet } from 'lucide-react';
 import {
+  ACCOUNT_LABELS,
+  computeAccountBalances,
   computeBudgetMetrics,
   computeClubBalances,
   computeExpenseByCategory,
@@ -8,9 +10,11 @@ import {
   computeMonthlySeries,
   filterTransactions,
   formatDOP,
+  normalizeAccountType,
 } from '../lib/accounting';
 import { exportReportToExcel, exportReportToPDF } from '../services/exportService';
 import type {
+  AccountType,
   Budget,
   Club,
   Organization,
@@ -26,6 +30,7 @@ type ReportKind =
   | 'egresos'
   | 'estado_resultados'
   | 'balance_financiero'
+  | 'por_cuenta'
   | 'por_club'
   | 'por_categoria'
   | 'mensual'
@@ -38,6 +43,7 @@ const REPORT_OPTIONS: { id: ReportKind; label: string }[] = [
   { id: 'egresos', label: 'Informe general de egresos' },
   { id: 'estado_resultados', label: 'Estado de resultados' },
   { id: 'balance_financiero', label: 'Balance financiero' },
+  { id: 'por_cuenta', label: 'Estado de Caja General y Caja Chica' },
   { id: 'por_club', label: 'Informe por club' },
   { id: 'por_categoria', label: 'Informe por categoría' },
   { id: 'mensual', label: 'Informe mensual' },
@@ -71,6 +77,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [clubId, setClubId] = useState(
     permissions.canViewAllClubs ? 'all' : permissions.assignedClubId
   );
+  const [accountFilter, setAccountFilter] = useState<'all' | AccountType>('all');
   const [dateFrom, setDateFrom] = useState('2026-01-01');
   const [dateTo, setDateTo] = useState('2026-12-31');
   const [selectedYear, setSelectedYear] = useState('2026');
@@ -83,10 +90,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   }, [clubs]);
 
   const effectiveClubId = permissions.canViewAllClubs ? clubId : permissions.assignedClubId;
+  const accountLabelSuffix =
+    accountFilter === 'all' ? '' : ` · ${ACCOUNT_LABELS[accountFilter]}`;
   const clubLabel =
-    effectiveClubId === 'all'
+    (effectiveClubId === 'all'
       ? 'Ministerio de Clubes Franconia (Consolidado)'
-      : clubMap.get(effectiveClubId) || effectiveClubId;
+      : clubMap.get(effectiveClubId) || effectiveClubId) + accountLabelSuffix;
 
   const builtReport = useMemo(() => {
     const baseFilters = {
@@ -96,6 +105,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       year: reportKind === 'anual' || reportKind === 'mensual' ? selectedYear : 'all',
       clubId: effectiveClubId,
       categoryId: 'all',
+      accountType: accountFilter,
     };
     const scopedTxs = filterTransactions(transactions, baseFilters).filter(
       (t) => t.status === 'confirmado' && !t.isReversal
@@ -103,24 +113,55 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
     if (reportKind === 'ingresos' || reportKind === 'egresos') {
       const targetType = reportKind === 'ingresos' ? 'ingreso' : 'egreso';
+      const includeTransfers = effectiveClubId !== 'all' || accountFilter !== 'all';
       const list = scopedTxs.filter(
-        (t) => t.type === targetType && (effectiveClubId !== 'all' || !t.isInternalTransfer)
+        (t) => t.type === targetType && (includeTransfers || !t.isInternalTransfer)
       );
       const total = list.reduce((acc, t) => acc + t.amount, 0);
       return {
         title: reportKind === 'ingresos' ? 'Informe General de Ingresos' : 'Informe General de Egresos',
         subtitle: `Detalle de ${reportKind} confirmados`,
-        columns: ['N.º Registro', 'Fecha', 'Club', 'Categoría', 'Concepto', 'Pagador/Proveedor', 'Monto (DOP)'],
+        columns: ['N.º Registro', 'Fecha', 'Club', 'Cuenta', 'Categoría', 'Concepto', 'Pagador/Proveedor', 'Monto (DOP)'],
         rows: list.map((t) => [
           t.recordNumber,
           t.date,
           clubMap.get(t.clubId) || t.clubId,
+          ACCOUNT_LABELS[normalizeAccountType(t.accountType)],
           t.categoryName,
           t.concept,
           t.counterparty,
           formatDOP(t.amount),
         ]),
         totals: [{ label: `Total ${reportKind}`, value: total }],
+      };
+    }
+
+    if (reportKind === 'por_cuenta') {
+      const accountScopeFilters = { ...baseFilters, accountType: 'all' as const };
+      const accSummary = computeAccountBalances(transactions, accountScopeFilters);
+      const allAccTxs = filterTransactions(transactions, accountScopeFilters).filter(
+        (t) => t.status === 'confirmado' && !t.isReversal
+      );
+      const clubRows = computeClubBalances(
+        effectiveClubId === 'all' ? clubs : clubs.filter((c) => c.id === effectiveClubId),
+        allAccTxs
+      );
+      return {
+        title: 'Estado de Caja General y Caja Chica',
+        subtitle: 'Disponibilidad por cuenta contable en cada entidad y consolidado',
+        columns: ['Entidad / Club', 'Movimientos', 'Caja General (DOP)', 'Caja Chica (DOP)', 'Saldo Total (DOP)'],
+        rows: clubRows.map((c) => [
+          c.club.name,
+          c.transactionCount,
+          formatDOP(c.cajaGeneralBalance),
+          formatDOP(c.cajaChicaBalance),
+          formatDOP(c.balance),
+        ]),
+        totals: [
+          { label: 'Saldo en Caja General', value: accSummary.cajaGeneralBalance },
+          { label: 'Saldo en Caja Chica', value: accSummary.cajaChicaBalance },
+          { label: 'Saldo Total Disponible', value: accSummary.totalBalance },
+        ],
       };
     }
 
@@ -183,7 +224,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     }
 
     if (reportKind === 'por_categoria') {
-      const dist = computeExpenseByCategory(scopedTxs, categories, effectiveClubId !== 'all');
+      const dist = computeExpenseByCategory(
+        scopedTxs,
+        categories,
+        effectiveClubId !== 'all' || accountFilter !== 'all'
+      );
       const total = dist.reduce((acc, d) => acc + d.amount, 0);
       return {
         title: 'Informe de Egresos por Categoría',
@@ -196,7 +241,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
     if (reportKind === 'mensual' || reportKind === 'anual') {
       const yr = Number(selectedYear) || 2026;
-      const series = computeMonthlySeries(scopedTxs, yr, effectiveClubId === 'all');
+      const series = computeMonthlySeries(
+        scopedTxs,
+        yr,
+        effectiveClubId === 'all' && accountFilter === 'all'
+      );
       const filteredSeries =
         reportKind === 'mensual'
           ? series.filter((s) => s.monthKey === `${yr}-${selectedMonth}`)
@@ -256,6 +305,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     const scopedTransfers = transfers.filter((t) => {
       if (effectiveClubId !== 'all' && t.fromClubId !== effectiveClubId && t.toClubId !== effectiveClubId)
         return false;
+      if (
+        accountFilter !== 'all' &&
+        normalizeAccountType(t.fromAccountType) !== accountFilter &&
+        normalizeAccountType(t.toAccountType) !== accountFilter
+      ) {
+        return false;
+      }
       if (dateFrom && t.date < dateFrom) return false;
       if (dateTo && t.date > dateTo) return false;
       return true;
@@ -263,13 +319,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     const totalTrf = scopedTransfers.reduce((a, t) => a + t.amount, 0);
     return {
       title: 'Historial de Transferencias Internas',
-      subtitle: 'Movimientos atómicos entre entidades del Ministerio de Clubes',
+      subtitle: 'Movimientos atómicos entre clubes y cuentas (Caja General / Caja Chica)',
       columns: ['Código', 'Fecha', 'Origen', 'Destino', 'Descripción', 'Responsable', 'Monto'],
       rows: scopedTransfers.map((t) => [
         t.transferCode,
         t.date,
-        clubMap.get(t.fromClubId) || t.fromClubId,
-        clubMap.get(t.toClubId) || t.toClubId,
+        `${clubMap.get(t.fromClubId) || t.fromClubId} (${ACCOUNT_LABELS[normalizeAccountType(t.fromAccountType)]})`,
+        `${clubMap.get(t.toClubId) || t.toClubId} (${ACCOUNT_LABELS[normalizeAccountType(t.toAccountType)]})`,
         t.description,
         t.createdByName,
         formatDOP(t.amount),
@@ -283,6 +339,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     selectedMonth,
     selectedYear,
     effectiveClubId,
+    accountFilter,
     transactions,
     clubs,
     categories,
@@ -324,7 +381,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     <div className="space-y-5">
       {/* Panel de configuración del informe */}
       <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
           <div className="sm:col-span-2">
             <label htmlFor="rep-kind" className="block text-xs font-medium text-slate-600 mb-1">
               Tipo de informe financiero
@@ -360,6 +417,23 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   {c.shortName}
                 </option>
               ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="rep-account" className="block text-xs font-medium text-slate-600 mb-1">
+              Cuenta
+            </label>
+            <select
+              id="rep-account"
+              disabled={reportKind === 'por_cuenta' || reportKind === 'presupuestos'}
+              value={accountFilter}
+              onChange={(e) => setAccountFilter(e.target.value as 'all' | AccountType)}
+              className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 disabled:bg-slate-100"
+            >
+              <option value="all">Todas las cuentas</option>
+              <option value="caja_general">Caja General</option>
+              <option value="caja_chica">Caja Chica</option>
             </select>
           </div>
 

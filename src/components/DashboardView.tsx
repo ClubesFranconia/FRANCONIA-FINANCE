@@ -14,14 +14,18 @@ import {
 } from 'recharts';
 import { FilterX } from 'lucide-react';
 import {
+  ACCOUNT_LABELS,
+  computeAccountBalances,
   computeClubBalances,
   computeExpenseByCategory,
   computeFinancialSummary,
   computeMonthlySeries,
   filterTransactions,
   formatDOP,
+  normalizeAccountType,
 } from '../lib/accounting';
 import type {
+  AccountType,
   Club,
   DashboardFilters,
   RolePermissions,
@@ -80,9 +84,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return filters;
   }, [filters, permissions]);
 
+  const isFullyConsolidated =
+    effectiveFilters.clubId === 'all' &&
+    (!effectiveFilters.accountType || effectiveFilters.accountType === 'all');
+
   const summary = useMemo(
     () => computeFinancialSummary(transactions, effectiveFilters, referenceMonthKey),
     [transactions, effectiveFilters, referenceMonthKey]
+  );
+
+  const accountSummary = useMemo(
+    () => computeAccountBalances(transactions, effectiveFilters),
+    [transactions, effectiveFilters]
   );
 
   const scopedTxs = useMemo(
@@ -99,14 +112,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       computeMonthlySeries(
         scopedTxs,
         selectedYearNum,
-        effectiveFilters.clubId === 'all'
+        isFullyConsolidated
       ),
-    [scopedTxs, selectedYearNum, effectiveFilters.clubId]
+    [scopedTxs, selectedYearNum, isFullyConsolidated]
   );
 
   const expenseDistribution = useMemo(
-    () => computeExpenseByCategory(scopedTxs, categories, effectiveFilters.clubId !== 'all'),
-    [scopedTxs, categories, effectiveFilters.clubId]
+    () => computeExpenseByCategory(scopedTxs, categories, !isFullyConsolidated),
+    [scopedTxs, categories, isFullyConsolidated]
   );
 
   const clubBalances = useMemo(() => {
@@ -138,6 +151,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       year: String(selectedYearNum),
       clubId: permissions.canViewAllClubs ? 'all' : permissions.assignedClubId,
       categoryId: 'all',
+      accountType: 'all',
     });
   };
 
@@ -145,7 +159,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     <div className="space-y-6">
       {/* Filtros del Dashboard */}
       <section aria-label="Filtros financieros" className="bg-white border border-slate-200 rounded-xl p-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
           <div>
             <label htmlFor="dash-club" className="block text-xs font-medium text-slate-600 mb-1">
               Club / Entidad
@@ -163,6 +177,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {c.name}
                 </option>
               ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="dash-account" className="block text-xs font-medium text-slate-600 mb-1">
+              Cuenta
+            </label>
+            <select
+              id="dash-account"
+              value={effectiveFilters.accountType || 'all'}
+              onChange={(e) =>
+                onFiltersChange({
+                  ...filters,
+                  accountType: e.target.value as 'all' | AccountType,
+                })
+              }
+              className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900"
+            >
+              <option value="all">Todas las cuentas</option>
+              <option value="caja_general">Caja General</option>
+              <option value="caja_chica">Caja Chica</option>
             </select>
           </div>
 
@@ -222,25 +257,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </select>
           </div>
 
-          <div>
+          <div className="sm:col-span-2">
             <label htmlFor="dash-from" className="block text-xs font-medium text-slate-600 mb-1">
               Desde / Hasta
             </label>
-            <div className="flex gap-1.5">
+            <div className="flex gap-2">
               <input
                 id="dash-from"
                 type="date"
                 aria-label="Fecha desde"
                 value={filters.dateFrom}
                 onChange={(e) => onFiltersChange({ ...filters, dateFrom: e.target.value })}
-                className="w-1/2 px-2 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-900"
+                className="w-1/2 px-2.5 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-900"
               />
               <input
                 type="date"
                 aria-label="Fecha hasta"
                 value={filters.dateTo}
                 onChange={(e) => onFiltersChange({ ...filters, dateTo: e.target.value })}
-                className="w-1/2 px-2 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-900"
+                className="w-1/2 px-2.5 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-900"
               />
             </div>
           </div>
@@ -266,8 +301,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {formatDOP(summary.netBalance)}
           </p>
           <p className="text-xs text-rose-200/85 mt-1.5">
-            {effectiveFilters.clubId === 'all'
+            {isFullyConsolidated
               ? 'Consolidado neto (sin duplicidad interna)'
+              : effectiveFilters.accountType && effectiveFilters.accountType !== 'all'
+              ? `Saldo neto en ${ACCOUNT_LABELS[effectiveFilters.accountType]}`
               : 'Saldo neto del club'}
           </p>
         </div>
@@ -312,6 +349,57 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {formatDOP(summary.monthlyExpense)}
           </p>
           <p className="text-xs text-slate-500 mt-1.5">Período {referenceMonthKey}</p>
+        </div>
+      </section>
+
+      {/* Cuentas de Tesorería: Caja General y Caja Chica */}
+      <section aria-label="Cuentas de tesorería" className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#5B1823]">
+              Caja General
+            </p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Fondos principales, cuotas, ofrendas y transferencias mayores
+            </p>
+            <p className="text-xs text-slate-600 font-mono tabular-nums mt-2">
+              +{formatDOP(accountSummary.cajaGeneralIncome)} · -{formatDOP(accountSummary.cajaGeneralExpense)} · {accountSummary.cajaGeneralCount} movs.
+            </p>
+          </div>
+          <div className="text-right shrink-0">
+            <p className="text-xs text-slate-500">Saldo actual</p>
+            <p
+              className={`text-xl font-bold font-mono tabular-nums whitespace-nowrap ${
+                accountSummary.cajaGeneralBalance >= 0 ? 'text-slate-900' : 'text-red-700'
+              }`}
+            >
+              {formatDOP(accountSummary.cajaGeneralBalance)}
+            </p>
+          </div>
+        </div>
+
+        <div className="bg-white border border-amber-200/80 rounded-xl p-5 flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">
+              Caja Chica
+            </p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Efectivo menor operativo y reposiciones desde Caja General
+            </p>
+            <p className="text-xs text-slate-600 font-mono tabular-nums mt-2">
+              +{formatDOP(accountSummary.cajaChicaIncome)} · -{formatDOP(accountSummary.cajaChicaExpense)} · {accountSummary.cajaChicaCount} movs.
+            </p>
+          </div>
+          <div className="text-right shrink-0">
+            <p className="text-xs text-slate-500">Saldo actual</p>
+            <p
+              className={`text-xl font-bold font-mono tabular-nums whitespace-nowrap ${
+                accountSummary.cajaChicaBalance >= 0 ? 'text-slate-900' : 'text-red-700'
+              }`}
+            >
+              {formatDOP(accountSummary.cajaChicaBalance)}
+            </p>
+          </div>
         </div>
       </section>
 
@@ -435,6 +523,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <p className="text-xs text-slate-500 font-mono tabular-nums">
                     +{formatDOP(cb.income + cb.transfersIn)} · -{formatDOP(cb.expense + cb.transfersOut)}
                   </p>
+                  <p className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
+                    Caja Gral: {formatDOP(cb.cajaGeneralBalance)} · Caja Chica: {formatDOP(cb.cajaChicaBalance)}
+                  </p>
                 </div>
                 <div className="text-right shrink-0">
                   <p
@@ -485,8 +576,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <p className="font-medium text-slate-900 truncate max-w-[200px]">
                           {tx.concept}
                         </p>
-                        <p className="text-slate-500 truncate max-w-[200px]">
-                          {tx.categoryName} · {tx.status === 'anulado' ? 'Anulado' : 'Confirmado'}
+                        <p className="text-slate-500 truncate max-w-[220px]">
+                          {tx.categoryName} · {ACCOUNT_LABELS[normalizeAccountType(tx.accountType)]} ·{' '}
+                          {tx.status === 'anulado' ? 'Anulado' : 'Confirmado'}
                         </p>
                       </td>
                       <td className="py-2.5 pr-3 text-slate-600 whitespace-nowrap">

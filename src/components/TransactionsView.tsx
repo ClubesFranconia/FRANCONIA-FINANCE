@@ -1,14 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import { Ban, Eye, FileText, Plus, Search, Upload } from 'lucide-react';
 import {
+  ACCOUNT_LABELS,
   PAYMENT_METHOD_LABELS,
   formatDateTimeSantoDomingo,
   formatDOP,
   isPeriodClosed,
+  normalizeAccountType,
   validateTransactionInput,
 } from '../lib/accounting';
 import type {
   AccountingPeriod,
+  AccountType,
   AttachmentRecord,
   Club,
   PaymentMethod,
@@ -36,7 +39,9 @@ interface TransactionsViewProps {
     categoryName: string;
     counterparty: string;
     paymentMethod: PaymentMethod;
+    accountType?: AccountType;
     notes: string;
+    allowClosedPeriodOverride?: boolean;
     attachment?: { fileName: string; mimeType: string; sizeBytes: number; previewData?: string };
   }) => Promise<void>;
   onVoidTransaction: (tx: Transaction, reason: string) => Promise<void>;
@@ -62,6 +67,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   const [clubFilter, setClubFilter] = useState(
     permissions.canViewAllClubs ? 'all' : permissions.assignedClubId
   );
+  const [accountFilter, setAccountFilter] = useState<'all' | AccountType>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'confirmado' | 'anulado'>('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [detailTx, setDetailTx] = useState<Transaction | null>(null);
@@ -88,6 +94,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   const [categoryId, setCategoryId] = useState(filteredCategories[0]?.id || '');
   const [counterparty, setCounterparty] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('efectivo');
+  const [accountType, setAccountType] = useState<AccountType>('caja_general');
   const [notes, setNotes] = useState('');
   const [allowClosedOverride, setAllowClosedOverride] = useState(false);
   const [attachmentFile, setAttachmentFile] = useState<{
@@ -108,6 +115,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     return transactions.filter((tx) => {
       if (tx.type !== mode) return false;
       if (clubFilter !== 'all' && tx.clubId !== clubFilter) return false;
+      if (accountFilter !== 'all' && normalizeAccountType(tx.accountType) !== accountFilter) {
+        return false;
+      }
       if (statusFilter !== 'all' && tx.status !== statusFilter) return false;
       if (q) {
         const hay = `${tx.recordNumber} ${tx.concept} ${tx.counterparty} ${tx.categoryName}`.toLowerCase();
@@ -115,7 +125,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
       }
       return true;
     });
-  }, [transactions, mode, clubFilter, statusFilter, search]);
+  }, [transactions, mode, clubFilter, accountFilter, statusFilter, search]);
 
   const totalConfirmed = useMemo(
     () =>
@@ -135,6 +145,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     setCategoryId(filteredCategories[0]?.id || '');
     setCounterparty('');
     setPaymentMethod('efectivo');
+    setAccountType('caja_general');
     setNotes('');
     setAllowClosedOverride(false);
     setAttachmentFile(null);
@@ -204,7 +215,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         categoryName: cat?.name || 'General',
         counterparty,
         paymentMethod,
+        accountType,
         notes,
+        allowClosedPeriodOverride: allowClosedOverride,
         attachment: attachmentFile || undefined,
       });
       setModalOpen(false);
@@ -272,6 +285,17 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                 {c.shortName}
               </option>
             ))}
+          </select>
+
+          <select
+            aria-label="Filtrar por cuenta"
+            value={accountFilter}
+            onChange={(e) => setAccountFilter(e.target.value as 'all' | AccountType)}
+            className="px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900"
+          >
+            <option value="all">Todas las cuentas</option>
+            <option value="caja_general">Caja General</option>
+            <option value="caja_chica">Caja Chica</option>
           </select>
 
           <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
@@ -347,7 +371,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                   <th className="py-3 px-4">Concepto y categoría</th>
                   <th className="py-3 px-4">Club</th>
                   <th className="py-3 px-4">{isIncome ? 'Pagador' : 'Proveedor'}</th>
-                  <th className="py-3 px-4">Método / Estado</th>
+                  <th className="py-3 px-4">Cuenta / Estado</th>
                   <th className="py-3 px-4 text-right">Monto (DOP)</th>
                   <th className="py-3 px-4 text-right">Acciones</th>
                 </tr>
@@ -373,10 +397,16 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                     </td>
                     <td className="py-3 px-4 text-xs text-slate-700">{tx.counterparty}</td>
                     <td className="py-3 px-4 text-xs">
-                      <span className="text-slate-700">
+                      <span className="font-medium text-slate-800">
+                        {ACCOUNT_LABELS[normalizeAccountType(tx.accountType)]}
+                      </span>
+                      <span aria-hidden="true" className="mx-1 text-slate-300">
+                        ·
+                      </span>
+                      <span className="text-slate-600">
                         {PAYMENT_METHOD_LABELS[tx.paymentMethod] || tx.paymentMethod}
                       </span>
-                      <span aria-hidden="true" className="mx-1.5 text-slate-300">
+                      <span aria-hidden="true" className="mx-1 text-slate-300">
                         ·
                       </span>
                       <span
@@ -574,6 +604,21 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                 </div>
 
                 <div>
+                  <label htmlFor="tx-account" className="block text-xs font-medium text-slate-700 mb-1">
+                    Cuenta contable *
+                  </label>
+                  <select
+                    id="tx-account"
+                    value={accountType}
+                    onChange={(e) => setAccountType(e.target.value as AccountType)}
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
+                  >
+                    <option value="caja_general">Caja General</option>
+                    <option value="caja_chica">Caja Chica</option>
+                  </select>
+                </div>
+
+                <div>
                   <label htmlFor="tx-method" className="block text-xs font-medium text-slate-700 mb-1">
                     Método de pago *
                   </label>
@@ -729,6 +774,12 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
               <div>
                 <dt className="text-slate-500">{detailTx.type === 'ingreso' ? 'Pagador' : 'Proveedor'}</dt>
                 <dd className="text-slate-900">{detailTx.counterparty}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Cuenta</dt>
+                <dd className="font-medium text-slate-900">
+                  {ACCOUNT_LABELS[normalizeAccountType(detailTx.accountType)]}
+                </dd>
               </div>
               <div>
                 <dt className="text-slate-500">Fecha y método</dt>

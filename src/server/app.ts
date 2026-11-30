@@ -1,14 +1,17 @@
 import crypto from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
+  ACCOUNT_LABELS,
   getPeriodKey,
   getRolePermissions,
   generateRecordNumber,
+  normalizeAccountType,
   validateTransactionInput,
   validateTransferInput,
 } from '../lib/accounting.ts';
 import type {
   AccountingPeriod,
+  AccountType,
   AppNotification,
   AttachmentRecord,
   AuditLog,
@@ -514,6 +517,7 @@ export function createApiApp(): express.Express {
         categoryName: String(t.category_name),
         counterparty: String(t.counterparty),
         paymentMethod: t.payment_method as PaymentMethod,
+        accountType: normalizeAccountType(t.account_type ? String(t.account_type) : undefined),
         notes: t.notes ? String(t.notes) : '',
         attachmentId: t.attachment_id ? String(t.attachment_id) : null,
         attachmentName: t.attachment_name ? String(t.attachment_name) : null,
@@ -537,6 +541,12 @@ export function createApiApp(): express.Express {
         transferCode: String(tr.transfer_code),
         fromClubId: String(tr.from_club_id),
         toClubId: String(tr.to_club_id),
+        fromAccountType: normalizeAccountType(
+          tr.from_account_type ? String(tr.from_account_type) : undefined
+        ),
+        toAccountType: normalizeAccountType(
+          tr.to_account_type ? String(tr.to_account_type) : undefined
+        ),
         amount: Number(tr.amount),
         date: String(tr.date),
         periodKey: String(tr.period_key),
@@ -676,6 +686,7 @@ export function createApiApp(): express.Express {
 
       const payload = req.body || {};
       const type: TransactionType = payload.type === 'egreso' ? 'egreso' : 'ingreso';
+      const accountType: AccountType = normalizeAccountType(payload.accountType);
       const targetClubId = perms.canViewAllClubs ? String(payload.clubId || '') : perms.assignedClubId;
 
       const periodRows = await dbQuery<Record<string, unknown>>('SELECT * FROM accounting_periods');
@@ -750,9 +761,9 @@ export function createApiApp(): express.Express {
           `INSERT INTO transactions (
             id, record_number, type, status, is_internal_transfer, is_reversal,
             concept, description, amount, date, period_key, club_id, category_id, category_name,
-            counterparty, payment_method, notes, attachment_id, attachment_name,
+            counterparty, payment_method, account_type, notes, attachment_id, attachment_name,
             created_by_uid, created_by_name, created_at, updated_by_uid, updated_by_name, updated_at
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)`,
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)`,
           [
             txId,
             recordNumber,
@@ -770,6 +781,7 @@ export function createApiApp(): express.Express {
             String(payload.categoryName || 'General').slice(0, 80),
             String(payload.counterparty).trim().slice(0, 140),
             String(payload.paymentMethod || 'efectivo'),
+            accountType,
             String(payload.notes || '').trim().slice(0, 500),
             attachmentId,
             attachmentName,
@@ -792,7 +804,7 @@ export function createApiApp(): express.Express {
             txId,
             targetClubId,
             `Registro ${recordNumber}: ${String(payload.concept).trim()} (RD$ ${Number(payload.amount).toFixed(2)})`,
-            `Estado: confirmado · Categoría: ${String(payload.categoryName || 'General')}`,
+            `Estado: confirmado · Cuenta: ${ACCOUNT_LABELS[accountType]} · Categoría: ${String(payload.categoryName || 'General')}`,
             actor.uid,
             actor.displayName,
             actor.role,
@@ -862,9 +874,9 @@ export function createApiApp(): express.Express {
           `INSERT INTO transactions (
             id, record_number, type, status, is_internal_transfer, is_reversal, reversed_tx_id,
             concept, description, amount, date, period_key, club_id, category_id, category_name,
-            counterparty, payment_method, notes, created_by_uid, created_by_name, created_at,
+            counterparty, payment_method, account_type, notes, created_by_uid, created_by_name, created_at,
             updated_by_uid, updated_by_name, updated_at
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)`,
           [
             revId,
             revNumber,
@@ -883,6 +895,7 @@ export function createApiApp(): express.Express {
             String(tx.category_name),
             String(tx.counterparty),
             String(tx.payment_method),
+            normalizeAccountType(tx.account_type ? String(tx.account_type) : undefined),
             `Reverso auditable de ${String(tx.record_number)}`,
             actor.uid,
             actor.displayName,
@@ -959,7 +972,9 @@ export function createApiApp(): express.Express {
       const perms = getRolePermissions(actor.role, actor.clubId);
       const p = req.body || {};
       const fromClubId = perms.canViewAllClubs ? String(p.fromClubId || '') : perms.assignedClubId;
-      const toClubId = String(p.toClubId || '');
+      const toClubId = perms.canViewAllClubs ? String(p.toClubId || '') : String(p.toClubId || perms.assignedClubId);
+      const fromAccountType = normalizeAccountType(p.fromAccountType);
+      const toAccountType = normalizeAccountType(p.toAccountType);
 
       const periodRows = await dbQuery<Record<string, unknown>>('SELECT * FROM accounting_periods');
       const periods: AccountingPeriod[] = periodRows.map((pr) => ({
@@ -975,6 +990,8 @@ export function createApiApp(): express.Express {
         {
           fromClubId,
           toClubId,
+          fromAccountType,
+          toAccountType,
           amount: Number(p.amount),
           date: String(p.date || ''),
           description: String(p.description || ''),
@@ -991,6 +1008,8 @@ export function createApiApp(): express.Express {
       const clubNameMap = new Map(clubRows.map((c) => [c.id, c.name]));
       const fromClubName = clubNameMap.get(fromClubId) || fromClubId;
       const toClubName = clubNameMap.get(toClubId) || toClubId;
+      const fromAccLabel = ACCOUNT_LABELS[fromAccountType];
+      const toAccLabel = ACCOUNT_LABELS[toAccountType];
 
       const countRows = await dbQuery<{ cnt: number | string }>('SELECT COUNT(*) as cnt FROM transfers');
       const transferCode = generateRecordNumber(
@@ -1009,21 +1028,22 @@ export function createApiApp(): express.Express {
           `INSERT INTO transactions (
             id, record_number, type, status, is_internal_transfer, transfer_id, is_reversal,
             concept, description, amount, date, period_key, club_id, category_id, category_name,
-            counterparty, payment_method, notes, created_by_uid, created_by_name, created_at,
+            counterparty, payment_method, account_type, notes, created_by_uid, created_by_name, created_at,
             updated_by_uid, updated_by_name, updated_at
-          ) VALUES ($1, $2, 'egreso', 'confirmado', 1, $3, 0, $4, $5, $6, $7, $8, $9, 'egr-administracion', 'Transferencia interna', $10, 'transferencia', $11, $12, $13, $14, $12, $13, $14)`,
+          ) VALUES ($1, $2, 'egreso', 'confirmado', 1, $3, 0, $4, $5, $6, $7, $8, $9, 'egr-administracion', 'Transferencia interna', $10, 'transferencia', $11, $12, $13, $14, $15, $13, $14, $15)`,
           [
             outTxId,
             `${transferCode}-OUT`,
             trfId,
-            `Transferencia enviada a ${toClubName}`.slice(0, 138),
+            `Transferencia enviada a ${toClubName} (${toAccLabel})`.slice(0, 138),
             String(p.description).trim().slice(0, 400),
             Number(p.amount),
             String(p.date),
             periodKey,
             fromClubId,
-            toClubName,
-            `Salida automática por transferencia ${transferCode}`,
+            `${toClubName} · ${toAccLabel}`.slice(0, 138),
+            fromAccountType,
+            `Salida automática por transferencia ${transferCode} (${fromAccLabel})`,
             actor.uid,
             actor.displayName,
             nowIso,
@@ -1034,21 +1054,22 @@ export function createApiApp(): express.Express {
           `INSERT INTO transactions (
             id, record_number, type, status, is_internal_transfer, transfer_id, is_reversal,
             concept, description, amount, date, period_key, club_id, category_id, category_name,
-            counterparty, payment_method, notes, created_by_uid, created_by_name, created_at,
+            counterparty, payment_method, account_type, notes, created_by_uid, created_by_name, created_at,
             updated_by_uid, updated_by_name, updated_at
-          ) VALUES ($1, $2, 'ingreso', 'confirmado', 1, $3, 0, $4, $5, $6, $7, $8, $9, 'ing-otros', 'Transferencia interna', $10, 'transferencia', $11, $12, $13, $14, $12, $13, $14)`,
+          ) VALUES ($1, $2, 'ingreso', 'confirmado', 1, $3, 0, $4, $5, $6, $7, $8, $9, 'ing-otros', 'Transferencia interna', $10, 'transferencia', $11, $12, $13, $14, $15, $13, $14, $15)`,
           [
             inTxId,
             `${transferCode}-IN`,
             trfId,
-            `Transferencia recibida de ${fromClubName}`.slice(0, 138),
+            `Transferencia recibida de ${fromClubName} (${fromAccLabel})`.slice(0, 138),
             String(p.description).trim().slice(0, 400),
             Number(p.amount),
             String(p.date),
             periodKey,
             toClubId,
-            fromClubName,
-            `Entrada automática por transferencia ${transferCode}`,
+            `${fromClubName} · ${fromAccLabel}`.slice(0, 138),
+            toAccountType,
+            `Entrada automática por transferencia ${transferCode} (${toAccLabel})`,
             actor.uid,
             actor.displayName,
             nowIso,
@@ -1056,13 +1077,15 @@ export function createApiApp(): express.Express {
         );
 
         await runner.execute(
-          `INSERT INTO transfers (id, transfer_code, from_club_id, to_club_id, amount, date, period_key, description, status, outbound_tx_id, inbound_tx_id, created_by_uid, created_by_name, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'confirmado', $9, $10, $11, $12, $13)`,
+          `INSERT INTO transfers (id, transfer_code, from_club_id, to_club_id, from_account_type, to_account_type, amount, date, period_key, description, status, outbound_tx_id, inbound_tx_id, created_by_uid, created_by_name, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'confirmado', $11, $12, $13, $14, $15)`,
           [
             trfId,
             transferCode,
             fromClubId,
             toClubId,
+            fromAccountType,
+            toAccountType,
             Number(p.amount),
             String(p.date),
             periodKey,
@@ -1082,7 +1105,7 @@ export function createApiApp(): express.Express {
             serverSafeId('aud'),
             trfId,
             fromClubId,
-            `Transferencia ${transferCode} de ${fromClubName} a ${toClubName} por RD$ ${Number(p.amount).toFixed(2)}`,
+            `Transferencia ${transferCode} de ${fromClubName} (${fromAccLabel}) a ${toClubName} (${toAccLabel}) por RD$ ${Number(p.amount).toFixed(2)}`,
             `Salida: ${transferCode}-OUT · Entrada: ${transferCode}-IN`,
             actor.uid,
             actor.displayName,

@@ -120,7 +120,16 @@ export const ClubsView: React.FC<ClubsViewProps> = ({
             </div>
 
             <div
-              className={`mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs ${
+              className={`mt-3 pt-2.5 flex flex-wrap justify-between gap-2 text-xs font-mono tabular-nums ${
+                item.club.isParentEntity ? 'text-rose-100' : 'text-slate-700'
+              }`}
+            >
+              <span>Caja General: {formatDOP(item.cajaGeneralBalance)}</span>
+              <span>Caja Chica: {formatDOP(item.cajaChicaBalance)}</span>
+            </div>
+
+            <div
+              className={`mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs ${
                 item.club.isParentEntity ? 'text-rose-100/85' : 'text-slate-500'
               }`}
             >

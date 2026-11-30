@@ -13,6 +13,8 @@ export type ClubType =
 
 export type PaymentMethod = 'efectivo' | 'transferencia' | 'deposito' | 'otro';
 
+export type AccountType = 'caja_general' | 'caja_chica';
+
 export type TransactionType = 'ingreso' | 'egreso';
 
 export type TransactionStatus = 'confirmado' | 'anulado';
@@ -104,6 +106,7 @@ export interface Transaction {
   categoryName: string;
   counterparty: string;
   paymentMethod: PaymentMethod;
+  accountType?: AccountType;
   notes?: string;
   attachmentId?: string | null;
   attachmentName?: string | null;
@@ -120,6 +123,8 @@ export interface Transfer {
   transferCode: string;
   fromClubId: string;
   toClubId: string;
+  fromAccountType?: AccountType;
+  toAccountType?: AccountType;
   amount: number;
   date: string; // YYYY-MM-DD
   periodKey: string; // YYYY-MM
@@ -214,6 +219,7 @@ export interface DashboardFilters {
   year: string; // 'all' or '2026'
   clubId: string; // 'all' or clubId
   categoryId: string; // 'all' or categoryId
+  accountType?: 'all' | AccountType;
 }
 
 export interface RolePermissions {

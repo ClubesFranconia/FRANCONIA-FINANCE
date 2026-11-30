@@ -193,6 +193,79 @@ test('Express API first-run admin setup, club user creation, and RBAC scoping', 
       }),
     });
     assert.equal(budRes.status, 201);
+
+    // 9. Javerim can record income in Caja General, replenish Caja Chica, and spend from Caja Chica
+    const javIncome = await fetch(`${base}/api/transactions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${javJson.token}`,
+      },
+      body: JSON.stringify({
+        type: 'ingreso',
+        concept: 'Fondo inicial Javerim',
+        description: '',
+        amount: 5000,
+        date: '2026-11-28',
+        clubId: 'conquistadores-javerim',
+        categoryId: 'ing-cuotas',
+        categoryName: 'Cuotas de miembros',
+        counterparty: 'Padres Javerim',
+        paymentMethod: 'efectivo',
+        accountType: 'caja_general',
+        notes: '',
+      }),
+    });
+    assert.equal(javIncome.status, 201);
+
+    const replenishRes = await fetch(`${base}/api/transfers`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${javJson.token}`,
+      },
+      body: JSON.stringify({
+        fromClubId: 'conquistadores-javerim',
+        toClubId: 'conquistadores-javerim',
+        fromAccountType: 'caja_general',
+        toAccountType: 'caja_chica',
+        amount: 1200,
+        date: '2026-11-28',
+        description: 'Reposición de Caja Chica Javerim',
+      }),
+    });
+    assert.equal(replenishRes.status, 201);
+
+    const javPettyExpense = await fetch(`${base}/api/transactions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${javJson.token}`,
+      },
+      body: JSON.stringify({
+        type: 'egreso',
+        concept: 'Compra de agua',
+        description: '',
+        amount: 300,
+        date: '2026-11-28',
+        clubId: 'conquistadores-javerim',
+        categoryId: 'egr-materiales',
+        categoryName: 'Materiales',
+        counterparty: 'Colmado Local',
+        paymentMethod: 'efectivo',
+        accountType: 'caja_chica',
+        notes: '',
+      }),
+    });
+    assert.equal(javPettyExpense.status, 201);
+
+    const javUpdatedState = await fetch(`${base}/api/finance/state`, {
+      headers: { Authorization: `Bearer ${javJson.token}` },
+    }).then((r) => r.json());
+    assert.equal(javUpdatedState.transfers.length, 1);
+    assert.equal(javUpdatedState.transfers[0].fromAccountType, 'caja_general');
+    assert.equal(javUpdatedState.transfers[0].toAccountType, 'caja_chica');
+    assert.equal(javUpdatedState.transactions.length, 4);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     fs.rmSync(tmpDir, { recursive: true, force: true });

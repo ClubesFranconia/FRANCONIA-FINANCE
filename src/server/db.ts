@@ -78,6 +78,7 @@ const SCHEMA_STATEMENTS = [
     category_name TEXT NOT NULL,
     counterparty TEXT NOT NULL,
     payment_method TEXT NOT NULL,
+    account_type TEXT NOT NULL DEFAULT 'caja_general',
     notes TEXT NOT NULL DEFAULT '',
     attachment_id TEXT,
     attachment_name TEXT,
@@ -93,6 +94,8 @@ const SCHEMA_STATEMENTS = [
     transfer_code TEXT NOT NULL,
     from_club_id TEXT NOT NULL,
     to_club_id TEXT NOT NULL,
+    from_account_type TEXT NOT NULL DEFAULT 'caja_general',
+    to_account_type TEXT NOT NULL DEFAULT 'caja_general',
     amount DOUBLE PRECISION NOT NULL,
     date TEXT NOT NULL,
     period_key TEXT NOT NULL,
@@ -382,6 +385,32 @@ async function seedDefaultsIfNeeded(runner: SqlRunner): Promise<void> {
   }
 }
 
+async function runAccountColumnMigrationsPg(runner: SqlRunner): Promise<void> {
+  await runner.execute(
+    `ALTER TABLE transactions ADD COLUMN IF NOT EXISTS account_type TEXT NOT NULL DEFAULT 'caja_general'`
+  );
+  await runner.execute(
+    `ALTER TABLE transfers ADD COLUMN IF NOT EXISTS from_account_type TEXT NOT NULL DEFAULT 'caja_general'`
+  );
+  await runner.execute(
+    `ALTER TABLE transfers ADD COLUMN IF NOT EXISTS to_account_type TEXT NOT NULL DEFAULT 'caja_general'`
+  );
+}
+
+function runAccountColumnMigrationsSqlite(db: DatabaseSync): void {
+  const txCols = db.prepare('PRAGMA table_info(transactions)').all() as { name: string }[];
+  if (!txCols.some((c) => c.name === 'account_type')) {
+    db.exec(`ALTER TABLE transactions ADD COLUMN account_type TEXT NOT NULL DEFAULT 'caja_general'`);
+  }
+  const trfCols = db.prepare('PRAGMA table_info(transfers)').all() as { name: string }[];
+  if (!trfCols.some((c) => c.name === 'from_account_type')) {
+    db.exec(`ALTER TABLE transfers ADD COLUMN from_account_type TEXT NOT NULL DEFAULT 'caja_general'`);
+  }
+  if (!trfCols.some((c) => c.name === 'to_account_type')) {
+    db.exec(`ALTER TABLE transfers ADD COLUMN to_account_type TEXT NOT NULL DEFAULT 'caja_general'`);
+  }
+}
+
 export async function ensureDatabaseReady(): Promise<void> {
   if (!schemaReadyPromise) {
     schemaReadyPromise = (async () => {
@@ -390,12 +419,14 @@ export async function ensureDatabaseReady(): Promise<void> {
         for (const stmt of SCHEMA_STATEMENTS) {
           await runner.execute(stmt);
         }
+        await runAccountColumnMigrationsPg(runner);
         await seedDefaultsIfNeeded(runner);
       } else {
         const db = getSqliteDb();
         for (const stmt of SCHEMA_STATEMENTS) {
           db.exec(stmt);
         }
+        runAccountColumnMigrationsSqlite(db);
         await seedDefaultsIfNeeded(createSqliteRunner(db));
       }
     })().catch((err) => {

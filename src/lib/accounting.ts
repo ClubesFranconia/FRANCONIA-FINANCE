@@ -1,5 +1,6 @@
 import type {
   AccountingPeriod,
+  AccountType,
   Budget,
   Club,
   DashboardFilters,
@@ -23,6 +24,15 @@ export const PAYMENT_METHOD_LABELS: Record<string, string> = {
   deposito: 'Depósito bancario',
   otro: 'Otro',
 };
+
+export const ACCOUNT_LABELS: Record<AccountType, string> = {
+  caja_general: 'Caja General',
+  caja_chica: 'Caja Chica',
+};
+
+export function normalizeAccountType(raw?: string | null): AccountType {
+  return raw === 'caja_chica' ? 'caja_chica' : 'caja_general';
+}
 
 export const BUDGET_SCOPE_LABELS: Record<string, string> = {
   club: 'Presupuesto de club',
@@ -219,6 +229,8 @@ export function validateTransactionInput(
 export interface TransferValidationInput {
   fromClubId: string;
   toClubId: string;
+  fromAccountType?: AccountType;
+  toAccountType?: AccountType;
   amount: number;
   date: string;
   description: string;
@@ -235,8 +247,10 @@ export function validateTransferInput(
   if (!input.fromClubId || !input.toClubId) {
     return { valid: false, error: 'Debe seleccionar el club de origen y el club de destino.' };
   }
-  if (input.fromClubId === input.toClubId) {
-    return { valid: false, error: 'El club de origen y destino no pueden ser el mismo.' };
+  const fromAcc = normalizeAccountType(input.fromAccountType);
+  const toAcc = normalizeAccountType(input.toAccountType);
+  if (input.fromClubId === input.toClubId && fromAcc === toAcc) {
+    return { valid: false, error: 'La cuenta de origen y la cuenta de destino no pueden ser iguales.' };
   }
   if (!permissions.canViewAllClubs && input.fromClubId !== permissions.assignedClubId) {
     return { valid: false, error: 'Solo puede transferir fondos desde su club asignado.' };
@@ -266,6 +280,9 @@ export function filterTransactions(
   return transactions.filter((tx) => {
     if (filters.clubId !== 'all' && tx.clubId !== filters.clubId) return false;
     if (filters.categoryId !== 'all' && tx.categoryId !== filters.categoryId) return false;
+    if (filters.accountType && filters.accountType !== 'all') {
+      if (normalizeAccountType(tx.accountType) !== filters.accountType) return false;
+    }
     if (filters.year !== 'all' && !tx.date.startsWith(filters.year)) return false;
     if (filters.month !== 'all' && tx.date.slice(5, 7) !== filters.month) return false;
     if (filters.dateFrom && tx.date < filters.dateFrom) return false;
@@ -315,7 +332,8 @@ export function computeFinancialSummary(
 ): FinancialSummary {
   const voidedIds = buildVoidedSet(transactions);
   const scoped = filterTransactions(transactions, filters);
-  const isConsolidated = filters.clubId === 'all';
+  const isConsolidated =
+    filters.clubId === 'all' && (!filters.accountType || filters.accountType === 'all');
 
   let totalIncome = 0;
   let totalExpense = 0;
@@ -364,6 +382,8 @@ export interface ClubFinancialState {
   expense: number;
   transfersIn: number;
   transfersOut: number;
+  cajaGeneralBalance: number;
+  cajaChicaBalance: number;
   balance: number;
   transactionCount: number;
 }
@@ -378,11 +398,19 @@ export function computeClubBalances(
     let expense = 0;
     let transfersIn = 0;
     let transfersOut = 0;
+    let cajaGeneralBalance = 0;
+    let cajaChicaBalance = 0;
     let transactionCount = 0;
 
     for (const tx of transactions) {
       if (tx.clubId !== club.id || isExcludedFromBalance(tx, voidedIds)) continue;
       transactionCount++;
+      const signed = tx.type === 'ingreso' ? tx.amount : -tx.amount;
+      if (normalizeAccountType(tx.accountType) === 'caja_chica') {
+        cajaChicaBalance += signed;
+      } else {
+        cajaGeneralBalance += signed;
+      }
       if (tx.isInternalTransfer) {
         if (tx.type === 'ingreso') transfersIn += tx.amount;
         else transfersOut += tx.amount;
@@ -399,10 +427,68 @@ export function computeClubBalances(
       expense,
       transfersIn,
       transfersOut,
+      cajaGeneralBalance,
+      cajaChicaBalance,
       balance,
       transactionCount,
     };
   });
+}
+
+export interface AccountBalancesSummary {
+  cajaGeneralIncome: number;
+  cajaGeneralExpense: number;
+  cajaGeneralBalance: number;
+  cajaGeneralCount: number;
+  cajaChicaIncome: number;
+  cajaChicaExpense: number;
+  cajaChicaBalance: number;
+  cajaChicaCount: number;
+  totalBalance: number;
+}
+
+export function computeAccountBalances(
+  transactions: Transaction[],
+  filters: DashboardFilters
+): AccountBalancesSummary {
+  const voidedIds = buildVoidedSet(transactions);
+  // Ignore filters.accountType so both Caja General and Caja Chica cards show real side-by-side totals
+  const scoped = filterTransactions(transactions, { ...filters, accountType: 'all' });
+
+  let cajaGeneralIncome = 0;
+  let cajaGeneralExpense = 0;
+  let cajaGeneralCount = 0;
+  let cajaChicaIncome = 0;
+  let cajaChicaExpense = 0;
+  let cajaChicaCount = 0;
+
+  for (const tx of scoped) {
+    if (isExcludedFromBalance(tx, voidedIds)) continue;
+    const acc = normalizeAccountType(tx.accountType);
+    if (acc === 'caja_chica') {
+      cajaChicaCount++;
+      if (tx.type === 'ingreso') cajaChicaIncome += tx.amount;
+      else cajaChicaExpense += tx.amount;
+    } else {
+      cajaGeneralCount++;
+      if (tx.type === 'ingreso') cajaGeneralIncome += tx.amount;
+      else cajaGeneralExpense += tx.amount;
+    }
+  }
+
+  const cajaGeneralBalance = cajaGeneralIncome - cajaGeneralExpense;
+  const cajaChicaBalance = cajaChicaIncome - cajaChicaExpense;
+  return {
+    cajaGeneralIncome,
+    cajaGeneralExpense,
+    cajaGeneralBalance,
+    cajaGeneralCount,
+    cajaChicaIncome,
+    cajaChicaExpense,
+    cajaChicaBalance,
+    cajaChicaCount,
+    totalBalance: cajaGeneralBalance + cajaChicaBalance,
+  };
 }
 
 export interface CategoryDistribution {
