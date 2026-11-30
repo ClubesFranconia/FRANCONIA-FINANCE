@@ -48,9 +48,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
 }) => {
   const navContent = (
-    <div className="flex flex-col h-full bg-[#431019] text-rose-50 w-64 shrink-0 border-r border-[#5B1823]">
+    <div className="flex flex-col h-full bg-[#431019] dark:bg-[#2A0A10] text-rose-50 w-64 shrink-0 border-r border-[#5B1823] dark:border-[#431019]">
       {/* Brand header */}
-      <div className="flex items-center justify-between px-5 py-5 border-b border-[#5B1823]">
+      <div className="flex items-center justify-between px-5 py-5 border-b border-[#5B1823] dark:border-[#431019]">
         <div className="flex items-center gap-3 min-w-0">
           <img
             src="/assets/aistudio/image_f66ba046.png"
@@ -96,8 +96,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               aria-current={isActive ? 'page' : undefined}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-left whitespace-nowrap cursor-pointer ${
                 isActive
-                  ? 'bg-[#5B1823] text-[#F5B841] border border-[#E59F25]/40'
-                  : 'text-rose-100/85 hover:bg-[#5B1823]/70 hover:text-white border border-transparent'
+                  ? 'bg-[#5B1823] dark:bg-[#431019] text-[#F5B841] border border-[#E59F25]/40'
+                  : 'text-rose-100/85 hover:bg-[#5B1823]/70 dark:hover:bg-[#431019]/70 hover:text-white border border-transparent'
               }`}
             >
               <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#F5B841]' : 'text-rose-200/75'}`} />
@@ -108,7 +108,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </nav>
 
       {/* Footer institutional scope */}
-      <div className="px-5 py-4 border-t border-[#5B1823] text-xs text-rose-200/80 space-y-1">
+      <div className="px-5 py-4 border-t border-[#5B1823] dark:border-[#431019] text-xs text-rose-200/80 space-y-1">
         <p className="font-medium text-white truncate">
           IASD Asociación Dominicana del Sureste
         </p>

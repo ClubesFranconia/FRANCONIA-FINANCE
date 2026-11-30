@@ -19,6 +19,7 @@ import {
   DEFAULT_CLUBS,
   DEFAULT_ORGANIZATION,
 } from './lib/defaults';
+import { applyTheme, getInitialTheme, type ThemeMode } from './lib/theme';
 import {
   createBudgetApi,
   createTransactionApi,
@@ -89,6 +90,15 @@ function MainApp() {
   const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
+  const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
 
   const [filters, setFilters] = useState<DashboardFilters>({
     dateFrom: '',
@@ -382,8 +392,10 @@ function MainApp() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#FAF8F8] flex items-center justify-center">
-        <p className="text-sm font-medium text-slate-600">Cargando sistema contable...</p>
+      <div className="min-h-screen bg-[#FAF8F8] dark:bg-slate-950 flex items-center justify-center">
+        <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
+          Cargando sistema contable...
+        </p>
       </div>
     );
   }
@@ -398,18 +410,20 @@ function MainApp() {
         onSetupAdmin={handleSetupAdmin}
         loading={authLoading}
         authError={authError}
+        theme={theme}
+        onToggleTheme={toggleTheme}
       />
     );
   }
 
   if (!userRole.active || userRole.role === 'pendiente') {
     return (
-      <div className="min-h-screen bg-[#FAF8F8] flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-8 text-center">
-          <h1 className="text-lg font-semibold text-slate-900 mb-2">
+      <div className="min-h-screen bg-[#FAF8F8] dark:bg-slate-950 flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center">
+          <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-2">
             Cuenta pendiente de asignación
           </h1>
-          <p className="text-xs text-slate-600 leading-relaxed mb-6">
+          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed mb-6">
             Su cuenta <strong>@{userRole.username || userRole.email.split('@')[0]}</strong> ha sido registrada correctamente, pero un Administrador general debe asignarle su rol y club autorizado en FRANCONIA FINANCE.
           </p>
           <button
@@ -425,7 +439,7 @@ function MainApp() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAF8F8] flex">
+    <div className="min-h-screen bg-[#FAF8F8] dark:bg-slate-950 flex transition-colors">
       <Sidebar
         activeSection={activeSection}
         onSelect={setActiveSection}
@@ -447,10 +461,12 @@ function MainApp() {
           notifications={notifications}
           onSignOut={handleSignOut}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          theme={theme}
+          onToggleTheme={toggleTheme}
         />
 
         {runtimeError && (
-          <div role="alert" className="bg-red-50 border-b border-red-200 px-4 sm:px-6 py-2.5 flex items-center gap-2 text-xs text-red-800">
+          <div role="alert" className="bg-red-50 dark:bg-red-950/60 border-b border-red-200 dark:border-red-900 px-4 sm:px-6 py-2.5 flex items-center gap-2 text-xs text-red-800 dark:text-red-200">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{runtimeError}</span>
           </div>
@@ -465,6 +481,7 @@ function MainApp() {
               filters={filters}
               onFiltersChange={setFilters}
               permissions={permissions}
+              isDark={theme === 'dark'}
               onNavigateClub={(clubId) => {
                 setFilters((prev) => ({ ...prev, clubId }));
               }}

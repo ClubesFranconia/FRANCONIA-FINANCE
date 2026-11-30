@@ -143,11 +143,11 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Regla contable explicada + CTA */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
-          <Info className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-          <div className="text-xs text-slate-600 leading-relaxed max-w-2xl">
-            <p className="font-semibold text-slate-900 text-sm mb-0.5">
+          <Info className="w-5 h-5 text-amber-700 dark:text-[#F5B841] shrink-0 mt-0.5" />
+          <div className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
+            <p className="font-semibold text-slate-900 dark:text-slate-100 text-sm mb-0.5">
               Operaciones atómicas entre clubes y cuentas (Caja General / Caja Chica)
             </p>
             <p>
@@ -158,8 +158,8 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
 
         <div className="flex items-center gap-4 shrink-0">
           <div className="text-right">
-            <p className="text-xs text-slate-500">Total transferido</p>
-            <p className="text-base font-bold font-mono tabular-nums text-slate-900">
+            <p className="text-xs text-slate-500 dark:text-slate-400">Total transferido</p>
+            <p className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
               {formatDOP(totalTransferred)}
             </p>
           </div>
@@ -177,16 +177,16 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
       </div>
 
       {/* Tabla */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
         {transfers.length === 0 ? (
-          <div className="p-10 text-center text-xs text-slate-500">
+          <div className="p-10 text-center text-xs text-slate-500 dark:text-slate-400">
             Aún no se han registrado transferencias internas entre clubes o cuentas.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
                   <th className="py-3 px-4">ID Transferencia</th>
                   <th className="py-3 px-4">Fecha</th>
                   <th className="py-3 px-4">Origen → Destino</th>
@@ -195,36 +195,36 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
                   <th className="py-3 px-4 text-right">Monto (DOP)</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
                 {transfers.map((trf) => {
                   const fromAccLabel = ACCOUNT_LABELS[normalizeAccountType(trf.fromAccountType)];
                   const toAccLabel = ACCOUNT_LABELS[normalizeAccountType(trf.toAccountType)];
                   return (
-                    <tr key={trf.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-4 font-mono text-xs text-slate-800 whitespace-nowrap">
+                    <tr key={trf.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                      <td className="py-3 px-4 font-mono text-xs text-slate-800 dark:text-slate-200 whitespace-nowrap">
                         {trf.transferCode}
                       </td>
-                      <td className="py-3 px-4 font-mono text-xs text-slate-600 whitespace-nowrap">
+                      <td className="py-3 px-4 font-mono text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
                         {trf.date}
                       </td>
                       <td className="py-3 px-4 text-xs">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-medium text-slate-900">
+                          <span className="font-medium text-slate-900 dark:text-slate-100">
                             {clubMap.get(trf.fromClubId) || trf.fromClubId}{' '}
-                            <span className="text-slate-500 font-normal">({fromAccLabel})</span>
+                            <span className="text-slate-500 dark:text-slate-400 font-normal">({fromAccLabel})</span>
                           </span>
-                          <ArrowRight className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                          <span className="font-medium text-slate-900">
+                          <ArrowRight className="w-3.5 h-3.5 text-amber-700 dark:text-[#F5B841] shrink-0" />
+                          <span className="font-medium text-slate-900 dark:text-slate-100">
                             {clubMap.get(trf.toClubId) || trf.toClubId}{' '}
-                            <span className="text-slate-500 font-normal">({toAccLabel})</span>
+                            <span className="text-slate-500 dark:text-slate-400 font-normal">({toAccLabel})</span>
                           </span>
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-600">{trf.description}</td>
-                      <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
+                      <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">{trf.description}</td>
+                      <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
                         {trf.createdByName}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums text-slate-900 whitespace-nowrap">
+                      <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100 whitespace-nowrap">
                         {formatDOP(trf.amount)}
                       </td>
                     </tr>
@@ -238,45 +238,45 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
 
       {/* Modal Transferencia */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4 overflow-y-auto">
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="trf-modal-title"
-            className="bg-white border border-slate-200 rounded-xl max-w-xl w-full p-6 my-8"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl max-w-xl w-full p-6 my-8 shadow-xl"
           >
-            <div className="flex items-center justify-between pb-4 border-b border-slate-200 mb-4">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800 mb-4">
               <div>
-                <h2 id="trf-modal-title" className="text-lg font-semibold text-slate-900">
+                <h2 id="trf-modal-title" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
                   Registrar Transferencia Interna
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Entre entidades del Ministerio o entre Caja General y Caja Chica
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="text-xs font-medium text-slate-500 hover:text-slate-900"
+                className="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
               >
                 Cancelar
               </button>
             </div>
 
             {errorMsg && (
-              <div role="alert" className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
+              <div role="alert" className="mb-4 p-3 rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/70 text-xs text-red-800 dark:text-red-200">
                 {errorMsg}
               </div>
             )}
 
-            <div className="mb-4 flex items-center justify-between gap-3 p-3 rounded-lg bg-amber-50/70 border border-amber-200/80">
-              <p className="text-xs text-amber-950">
+            <div className="mb-4 flex items-center justify-between gap-3 p-3 rounded-lg bg-amber-50/70 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/60">
+              <p className="text-xs text-amber-950 dark:text-amber-200">
                 ¿Necesitas fondear o reponer efectivo menor?
               </p>
               <button
                 type="button"
                 onClick={handleReplenishPreset}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#5B1823] bg-white border border-amber-300 rounded-lg hover:bg-amber-50 shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#5B1823] dark:text-[#F5B841] bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-lg hover:bg-amber-50 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 Reposición de Caja Chica
@@ -286,7 +286,7 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="trf-from" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="trf-from" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Club de origen *
                   </label>
                   <select
@@ -294,7 +294,7 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
                     disabled={!permissions.canViewAllClubs}
                     value={fromClubId}
                     onChange={(e) => setFromClubId(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white disabled:bg-slate-100"
+                    className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 disabled:bg-slate-100 dark:disabled:bg-slate-800/70"
                   >
                     {clubs.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -305,14 +305,14 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
                 </div>
 
                 <div>
-                  <label htmlFor="trf-from-acc" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="trf-from-acc" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Cuenta de origen *
                   </label>
                   <select
                     id="trf-from-acc"
                     value={fromAccountType}
                     onChange={(e) => setFromAccountType(e.target.value as AccountType)}
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
+                    className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                   >
                     <option value="caja_general">Caja General</option>
                     <option value="caja_chica">Caja Chica</option>
@@ -322,14 +322,14 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="trf-to" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="trf-to" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Club de destino *
                   </label>
                   <select
                     id="trf-to"
                     value={toClubId}
                     onChange={(e) => setToClubId(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
+                    className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                   >
                     {clubs.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -340,14 +340,14 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
                 </div>
 
                 <div>
-                  <label htmlFor="trf-to-acc" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="trf-to-acc" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Cuenta de destino *
                   </label>
                   <select
                     id="trf-to-acc"
                     value={toAccountType}
                     onChange={(e) => setToAccountType(e.target.value as AccountType)}
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
+                    className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                   >
                     <option value="caja_general">Caja General</option>
                     <option value="caja_chica">Caja Chica</option>
@@ -357,7 +357,7 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="trf-amount" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="trf-amount" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Monto (RD$) *
                   </label>
                   <input
@@ -369,11 +369,11 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
                     value={amountStr}
                     onChange={(e) => setAmountStr(e.target.value)}
                     placeholder="0.00"
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg"
+                    className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#5B1823] dark:focus:border-[#F5B841]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="trf-date" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="trf-date" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Fecha *
                   </label>
                   <input
@@ -382,13 +382,13 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
                     required
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg"
+                    className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#5B1823] dark:focus:border-[#F5B841]"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="trf-desc" className="block text-xs font-medium text-slate-700 mb-1">
+                <label htmlFor="trf-desc" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Descripción / Propósito *
                 </label>
                 <textarea
@@ -398,15 +398,15 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Ej. Reposición de Caja Chica o aporte del Ministerio..."
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#5B1823] dark:focus:border-[#F5B841]"
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 text-sm font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
+                  className="px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Cancelar
                 </button>
