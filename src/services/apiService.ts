@@ -205,6 +205,30 @@ export function createBudgetApi(
   );
 }
 
+export function updateBudgetApi(
+  token: string,
+  budgetId: string,
+  payload: {
+    name: string;
+    scopeType: BudgetScope;
+    clubId: string;
+    fiscalYear: number;
+    allocatedAmount: number;
+    notes: string;
+    status: 'activo' | 'cerrado';
+    items: { categoryId: string; categoryName: string; description: string; allocatedAmount: number }[];
+  }
+): Promise<{ ok: boolean; id: string }> {
+  return apiRequest(
+    `/api/budgets/${encodeURIComponent(budgetId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    token
+  );
+}
+
 export function createUserApi(
   token: string,
   payload: {

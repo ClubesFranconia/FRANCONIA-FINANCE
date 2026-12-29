@@ -33,6 +33,7 @@ import {
   saveCategoryApi,
   savePeriodApi,
   setupInitialAdmin,
+  updateBudgetApi,
   updateOrganizationApi,
   updateProfileApi,
   updateUserApi,
@@ -305,6 +306,24 @@ function MainApp() {
     await refreshLiveState(authToken);
   };
 
+  const handleUpdateBudget = async (
+    budgetId: string,
+    payload: {
+      name: string;
+      scopeType: BudgetScope;
+      clubId: string;
+      fiscalYear: number;
+      allocatedAmount: number;
+      notes: string;
+      status: 'activo' | 'cerrado';
+      items: { categoryId: string; categoryName: string; description: string; allocatedAmount: number }[];
+    }
+  ) => {
+    if (!authToken) throw new Error('Sesión expirada.');
+    await updateBudgetApi(authToken, budgetId, payload);
+    await refreshLiveState(authToken);
+  };
+
   const handleCreateUser = async (payload: {
     username: string;
     displayName: string;
@@ -534,6 +553,7 @@ function MainApp() {
               transactions={visibleTransactions}
               permissions={permissions}
               onCreateBudget={handleCreateBudget}
+              onUpdateBudget={handleUpdateBudget}
             />
           )}
 

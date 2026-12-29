@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ArrowRight, Info, Plus, RefreshCw } from 'lucide-react';
 import {
   ACCOUNT_LABELS,
+  PARENT_ENTITY_ID,
   formatDOP,
   normalizeAccountType,
   validateTransferInput,
@@ -39,15 +40,36 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
   permissions,
   onCreateTransfer,
 }) => {
+  const parentEntity = useMemo(
+    () => clubs.find((c) => c.isParentEntity) || clubs.find((c) => c.id === PARENT_ENTITY_ID),
+    [clubs]
+  );
+  const parentEntityId = parentEntity?.id || PARENT_ENTITY_ID;
+
+  const allowedSourceClubs = useMemo(() => {
+    if (permissions.canTransferBetweenClubs) return clubs;
+    const own = clubs.filter((c) => c.id === permissions.assignedClubId);
+    return own.length > 0 ? own : clubs.slice(0, 1);
+  }, [clubs, permissions.assignedClubId, permissions.canTransferBetweenClubs]);
+
+  const allowedDestinationClubs = useMemo(() => {
+    if (permissions.canTransferBetweenClubs) return clubs;
+    return clubs.filter((c) => c.id === permissions.assignedClubId || c.id === parentEntityId);
+  }, [clubs, parentEntityId, permissions.assignedClubId, permissions.canTransferBetweenClubs]);
+
   const [modalOpen, setModalOpen] = useState(false);
   const [fromClubId, setFromClubId] = useState(
-    permissions.canViewAllClubs ? 'ministerio-franconia' : permissions.assignedClubId
+    permissions.canTransferBetweenClubs ? parentEntityId : permissions.assignedClubId
   );
   const [toClubId, setToClubId] = useState(
-    clubs.find((c) => c.id !== fromClubId)?.id || 'conquistadores-javerim'
+    permissions.canTransferBetweenClubs
+      ? clubs.find((c) => c.id !== parentEntityId)?.id || parentEntityId
+      : permissions.assignedClubId
   );
   const [fromAccountType, setFromAccountType] = useState<AccountType>('caja_general');
-  const [toAccountType, setToAccountType] = useState<AccountType>('caja_general');
+  const [toAccountType, setToAccountType] = useState<AccountType>(
+    permissions.canTransferBetweenClubs ? 'caja_general' : 'caja_chica'
+  );
   const [amountStr, setAmountStr] = useState('');
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [description, setDescription] = useState('');
@@ -70,17 +92,17 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
 
   const handleOpen = () => {
     setErrorMsg(null);
-    const defaultFrom = permissions.canViewAllClubs
-      ? 'ministerio-franconia'
+    const defaultFrom = permissions.canTransferBetweenClubs
+      ? parentEntityId
       : permissions.assignedClubId;
     setFromClubId(defaultFrom);
     setToClubId(
-      permissions.canViewAllClubs
+      permissions.canTransferBetweenClubs
         ? clubs.find((c) => c.id !== defaultFrom)?.id || defaultFrom
         : defaultFrom
     );
     setFromAccountType('caja_general');
-    setToAccountType(permissions.canViewAllClubs ? 'caja_general' : 'caja_chica');
+    setToAccountType(permissions.canTransferBetweenClubs ? 'caja_general' : 'caja_chica');
     setAmountStr('');
     setDate(new Date().toISOString().slice(0, 10));
     setDescription('');
@@ -94,6 +116,13 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
     setToAccountType('caja_chica');
     if (!description.trim()) {
       setDescription('Reposición de Caja Chica');
+    }
+  };
+
+  const handleDestinationChange = (nextToClubId: string) => {
+    setToClubId(nextToClubId);
+    if (nextToClubId === fromClubId && toAccountType === fromAccountType) {
+      setToAccountType(fromAccountType === 'caja_general' ? 'caja_chica' : 'caja_general');
     }
   };
 
@@ -112,7 +141,8 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
         description,
       },
       periods,
-      permissions
+      permissions,
+      parentEntityId
     );
     if (!check.valid) {
       setErrorMsg(check.error);
@@ -148,10 +178,14 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
           <Info className="w-5 h-5 text-amber-700 dark:text-[#F5B841] shrink-0 mt-0.5" />
           <div className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
             <p className="font-semibold text-slate-900 dark:text-slate-100 text-sm mb-0.5">
-              Operaciones atómicas entre clubes y cuentas (Caja General / Caja Chica)
+              {permissions.canTransferBetweenClubs
+                ? 'Operaciones atómicas entre clubes y cuentas (Caja General / Caja Chica)'
+                : 'Transferencias entre tus cuentas (Caja General / Caja Chica) y aportes al Ministerio'}
             </p>
             <p>
-              Cada transferencia registra automáticamente una salida en la cuenta de origen y una entrada en la de destino, ya sea entre distintos clubes o para reponer Caja Chica desde Caja General dentro de la misma entidad, sin duplicar el balance consolidado.
+              {permissions.canTransferBetweenClubs
+                ? 'Cada transferencia registra automáticamente una salida en la cuenta de origen y una entrada en la de destino, ya sea entre distintos clubes o para reponer Caja Chica desde Caja General dentro de la misma entidad, sin duplicar el balance consolidado.'
+                : 'Puedes mover fondos entre tu Caja General y tu Caja Chica o transferir hacia el Ministerio de Clubes Franconia. Las transferencias entre distintos clubes están reservadas exclusivamente al Administrador general.'}
             </p>
           </div>
         </div>
@@ -251,7 +285,9 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
                   Registrar Transferencia Interna
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Entre entidades del Ministerio o entre Caja General y Caja Chica
+                  {permissions.canTransferBetweenClubs
+                    ? 'Entre entidades del Ministerio o entre Caja General y Caja Chica'
+                    : 'Solo entre tus propias cuentas o hacia el Ministerio de Clubes Franconia'}
                 </p>
               </div>
               <button
@@ -291,12 +327,12 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
                   </label>
                   <select
                     id="trf-from"
-                    disabled={!permissions.canViewAllClubs}
+                    disabled={!permissions.canTransferBetweenClubs}
                     value={fromClubId}
                     onChange={(e) => setFromClubId(e.target.value)}
                     className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 disabled:bg-slate-100 dark:disabled:bg-slate-800/70"
                   >
-                    {clubs.map((c) => (
+                    {allowedSourceClubs.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
                       </option>
@@ -327,11 +363,12 @@ export const TransfersView: React.FC<TransfersViewProps> = ({
                   </label>
                   <select
                     id="trf-to"
+                    disabled={!permissions.canTransferBetweenClubs && allowedDestinationClubs.length <= 1}
                     value={toClubId}
-                    onChange={(e) => setToClubId(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                    onChange={(e) => handleDestinationChange(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 disabled:bg-slate-100 dark:disabled:bg-slate-800/70"
                   >
-                    {clubs.map((c) => (
+                    {allowedDestinationClubs.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
                       </option>

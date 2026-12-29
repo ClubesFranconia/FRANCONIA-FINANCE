@@ -175,7 +175,7 @@ test('Express API first-run admin setup, club user creation, and RBAC scoping', 
     });
     assert.equal(javForbiddenUser.status, 403);
 
-    // 8. Javerim can create a budget for Conquistadores Javerim (verifies perms.canManageBudgets)
+    // 8. Javerim can create and edit a budget for Conquistadores Javerim (verifies perms.canManageBudgets)
     const budRes = await fetch(`${base}/api/budgets`, {
       method: 'POST',
       headers: {
@@ -193,6 +193,98 @@ test('Express API first-run admin setup, club user creation, and RBAC scoping', 
       }),
     });
     assert.equal(budRes.status, 201);
+    const budJson = await budRes.json();
+
+    const editBudRes = await fetch(`${base}/api/budgets/${budJson.id}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${javJson.token}`,
+      },
+      body: JSON.stringify({
+        name: 'Camporee Javerim Actualizado',
+        scopeType: 'campamento',
+        clubId: 'aventureros-delfines', // Must be ignored/forced to Javerim for club treasurer
+        fiscalYear: 2026,
+        allocatedAmount: 15500,
+        status: 'cerrado',
+        notes: 'Ajuste aprobado por directiva',
+        items: [
+          {
+            categoryId: 'egr-materiales',
+            categoryName: 'Materiales',
+            description: 'Carpas y sogas',
+            allocatedAmount: 5500,
+          },
+        ],
+      }),
+    });
+    assert.equal(editBudRes.status, 200);
+
+    const stateAfterEdit = await fetch(`${base}/api/finance/state`, {
+      headers: { Authorization: `Bearer ${javJson.token}` },
+    }).then((r) => r.json());
+    const updatedBudget = stateAfterEdit.budgets.find((b: { id: string }) => b.id === budJson.id);
+    assert.equal(updatedBudget.name, 'Camporee Javerim Actualizado');
+    assert.equal(updatedBudget.scopeType, 'campamento');
+    assert.equal(updatedBudget.clubId, 'conquistadores-javerim');
+    assert.equal(updatedBudget.allocatedAmount, 15500);
+    assert.equal(updatedBudget.status, 'cerrado');
+    assert.equal(updatedBudget.notes, 'Ajuste aprobado por directiva');
+    assert.equal(updatedBudget.items.length, 1);
+    assert.equal(updatedBudget.items[0].allocatedAmount, 5500);
+    assert.ok(
+      stateAfterEdit.auditLogs.some(
+        (l: { action: string; entityId: string }) =>
+          l.action === 'ACTUALIZACION_PRESUPUESTO' && l.entityId === budJson.id
+      )
+    );
+
+    // Admin creates a budget for another club; Javerim must receive 403 editing it
+    const otherBudRes = await fetch(`${base}/api/budgets`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${setupJson.token}`,
+      },
+      body: JSON.stringify({
+        name: 'Campamento Delfines',
+        scopeType: 'campamento',
+        clubId: 'aventureros-delfines',
+        fiscalYear: 2026,
+        allocatedAmount: 8000,
+        notes: '',
+        items: [],
+      }),
+    });
+    assert.equal(otherBudRes.status, 201);
+    const otherBudJson = await otherBudRes.json();
+
+    const forbiddenEdit = await fetch(`${base}/api/budgets/${otherBudJson.id}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${javJson.token}`,
+      },
+      body: JSON.stringify({
+        name: 'Intento no autorizado',
+        allocatedAmount: 9000,
+      }),
+    });
+    assert.equal(forbiddenEdit.status, 403);
+
+    const missingEdit = await fetch(`${base}/api/budgets/no-existe`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${setupJson.token}`,
+      },
+      body: JSON.stringify({
+        name: 'Inexistente',
+        allocatedAmount: 1000,
+      }),
+    });
+    assert.equal(missingEdit.status, 404);
 
     // 9. Javerim can record income in Caja General, replenish Caja Chica, and spend from Caja Chica
     const javIncome = await fetch(`${base}/api/transactions`, {
@@ -266,6 +358,122 @@ test('Express API first-run admin setup, club user creation, and RBAC scoping', 
     assert.equal(javUpdatedState.transfers[0].fromAccountType, 'caja_general');
     assert.equal(javUpdatedState.transfers[0].toAccountType, 'caja_chica');
     assert.equal(javUpdatedState.transactions.length, 4);
+
+    // 10. Non-admins cannot transfer between clubs: only own accounts or to ministry
+    const javToMinistry = await fetch(`${base}/api/transfers`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${javJson.token}`,
+      },
+      body: JSON.stringify({
+        fromClubId: 'conquistadores-javerim',
+        toClubId: 'ministerio-franconia',
+        fromAccountType: 'caja_general',
+        toAccountType: 'caja_general',
+        amount: 500,
+        date: '2026-11-28',
+        description: 'Aporte mensual al Ministerio',
+      }),
+    });
+    assert.equal(javToMinistry.status, 201);
+
+    const javToOtherClub = await fetch(`${base}/api/transfers`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${javJson.token}`,
+      },
+      body: JSON.stringify({
+        fromClubId: 'conquistadores-javerim',
+        toClubId: 'aventureros-delfines',
+        fromAccountType: 'caja_general',
+        toAccountType: 'caja_general',
+        amount: 400,
+        date: '2026-11-28',
+        description: 'Transferencia entre clubes prohibida',
+      }),
+    });
+    assert.equal(javToOtherClub.status, 403);
+
+    const javFromOtherClub = await fetch(`${base}/api/transfers`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${javJson.token}`,
+      },
+      body: JSON.stringify({
+        fromClubId: 'aventureros-delfines',
+        toClubId: 'ministerio-franconia',
+        fromAccountType: 'caja_general',
+        toAccountType: 'caja_general',
+        amount: 400,
+        date: '2026-11-28',
+        description: 'Origen ajeno prohibido',
+      }),
+    });
+    assert.equal(javFromOtherClub.status, 403);
+
+    // Create tesorero_general user and confirm cross-club transfer is also 403
+    const tgPass = 'TesGenPass!77';
+    const createTgRes = await fetch(`${base}/api/users`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${setupJson.token}`,
+      },
+      body: JSON.stringify({
+        username: 'tesgen',
+        displayName: 'Tesorero General',
+        role: 'tesorero_general',
+        clubId: 'ministerio-franconia',
+        password: tgPass,
+        active: true,
+      }),
+    });
+    assert.equal(createTgRes.status, 201);
+
+    const tgLogin = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'tesgen', password: tgPass }),
+    }).then((r) => r.json());
+
+    const tgCrossClub = await fetch(`${base}/api/transfers`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${tgLogin.token}`,
+      },
+      body: JSON.stringify({
+        fromClubId: 'ministerio-franconia',
+        toClubId: 'conquistadores-javerim',
+        fromAccountType: 'caja_general',
+        toAccountType: 'caja_general',
+        amount: 500,
+        date: '2026-11-28',
+        description: 'Tesorero general no puede transferir a club',
+      }),
+    });
+    assert.equal(tgCrossClub.status, 403);
+
+    const adminCrossClub = await fetch(`${base}/api/transfers`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${setupJson.token}`,
+      },
+      body: JSON.stringify({
+        fromClubId: 'ministerio-franconia',
+        toClubId: 'conquistadores-javerim',
+        fromAccountType: 'caja_general',
+        toAccountType: 'caja_general',
+        amount: 500,
+        date: '2026-11-28',
+        description: 'Transferencia aprobada por admin',
+      }),
+    });
+    assert.equal(adminCrossClub.status, 201);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     fs.rmSync(tmpDir, { recursive: true, force: true });

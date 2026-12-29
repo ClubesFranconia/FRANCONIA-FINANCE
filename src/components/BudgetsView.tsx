@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertCircle, AlertTriangle, CheckCircle2, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   BUDGET_SCOPE_LABELS,
   computeBudgetMetrics,
@@ -29,6 +29,19 @@ interface BudgetsViewProps {
     notes: string;
     items: { categoryId: string; categoryName: string; description: string; allocatedAmount: number }[];
   }) => Promise<void>;
+  onUpdateBudget: (
+    budgetId: string,
+    payload: {
+      name: string;
+      scopeType: BudgetScope;
+      clubId: string;
+      fiscalYear: number;
+      allocatedAmount: number;
+      notes: string;
+      status: 'activo' | 'cerrado';
+      items: { categoryId: string; categoryName: string; description: string; allocatedAmount: number }[];
+    }
+  ) => Promise<void>;
 }
 
 export const BudgetsView: React.FC<BudgetsViewProps> = ({
@@ -38,8 +51,10 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
   transactions,
   permissions,
   onCreateBudget,
+  onUpdateBudget,
 }) => {
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingBudget, setEditingBudget] = useState<Budget | null>(null);
   const [name, setName] = useState('');
   const [scopeType, setScopeType] = useState<BudgetScope>('campamento');
   const [clubId, setClubId] = useState(
@@ -47,6 +62,7 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
   );
   const [fiscalYear, setFiscalYear] = useState(2026);
   const [allocatedStr, setAllocatedStr] = useState('');
+  const [status, setStatus] = useState<'activo' | 'cerrado'>('activo');
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState<
     { categoryId: string; description: string; amountStr: string }[]
@@ -77,11 +93,13 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
 
   const handleOpenCreate = () => {
     setErrorMsg(null);
+    setEditingBudget(null);
     setName('');
     setScopeType('campamento');
     setClubId(permissions.canViewAllClubs ? clubs[0]?.id || 'ministerio-franconia' : permissions.assignedClubId);
     setFiscalYear(2026);
     setAllocatedStr('');
+    setStatus('activo');
     setNotes('');
     setItems([
       {
@@ -90,6 +108,26 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
         amountStr: '',
       },
     ]);
+    setModalOpen(true);
+  };
+
+  const handleOpenEdit = (budget: Budget) => {
+    setErrorMsg(null);
+    setEditingBudget(budget);
+    setName(budget.name);
+    setScopeType(budget.scopeType);
+    setClubId(permissions.canViewAllClubs ? budget.clubId : permissions.assignedClubId);
+    setFiscalYear(budget.fiscalYear);
+    setAllocatedStr(String(budget.allocatedAmount));
+    setStatus(budget.status === 'cerrado' ? 'cerrado' : 'activo');
+    setNotes(budget.notes || '');
+    setItems(
+      (budget.items || []).map((item) => ({
+        categoryId: item.categoryId,
+        description: item.description,
+        amountStr: String(item.allocatedAmount),
+      }))
+    );
     setModalOpen(true);
   };
 
@@ -124,18 +162,38 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
 
     setSubmitting(true);
     try {
-      await onCreateBudget({
-        name,
-        scopeType,
-        clubId,
-        fiscalYear,
-        allocatedAmount,
-        notes,
-        items: parsedItems,
-      });
+      if (editingBudget) {
+        await onUpdateBudget(editingBudget.id, {
+          name,
+          scopeType,
+          clubId,
+          fiscalYear,
+          allocatedAmount,
+          notes,
+          status,
+          items: parsedItems,
+        });
+      } else {
+        await onCreateBudget({
+          name,
+          scopeType,
+          clubId,
+          fiscalYear,
+          allocatedAmount,
+          notes,
+          items: parsedItems,
+        });
+      }
       setModalOpen(false);
+      setEditingBudget(null);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'No se pudo crear el presupuesto.');
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : editingBudget
+          ? 'No se pudo actualizar el presupuesto.'
+          : 'No se pudo crear el presupuesto.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -191,6 +249,7 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
                     <div>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
                         {BUDGET_SCOPE_LABELS[budget.scopeType]} · Año {budget.fiscalYear}
+                        {budget.status === 'cerrado' ? ' · Cerrado' : ''}
                       </p>
                       <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
                         {budget.name}
@@ -199,22 +258,35 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
                         {clubMap.get(budget.clubId) || budget.clubId}
                       </p>
                     </div>
-                    <div className="text-right shrink-0">
-                      {alertLevel === 'excedido' ? (
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-700 dark:text-red-400">
-                          <AlertCircle className="w-4 h-4" />
-                          Excedido ({executionPercent.toFixed(1)}%)
-                        </span>
-                      ) : alertLevel === 'alerta_80' ? (
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400">
-                          <AlertTriangle className="w-4 h-4" />
-                          Alerta 80% ({executionPercent.toFixed(1)}%)
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                          <CheckCircle2 className="w-4 h-4" />
-                          Nominal ({executionPercent.toFixed(1)}%)
-                        </span>
+                    <div className="flex items-start gap-2 shrink-0">
+                      <div className="text-right">
+                        {alertLevel === 'excedido' ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-700 dark:text-red-400">
+                            <AlertCircle className="w-4 h-4" />
+                            Excedido ({executionPercent.toFixed(1)}%)
+                          </span>
+                        ) : alertLevel === 'alerta_80' ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400">
+                            <AlertTriangle className="w-4 h-4" />
+                            Alerta 80% ({executionPercent.toFixed(1)}%)
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                            <CheckCircle2 className="w-4 h-4" />
+                            Nominal ({executionPercent.toFixed(1)}%)
+                          </span>
+                        )}
+                      </div>
+                      {permissions.canManageBudgets && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(budget)}
+                          aria-label={`Editar presupuesto ${budget.name}`}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          Editar
+                        </button>
                       )}
                     </div>
                   </div>
@@ -299,11 +371,14 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
           >
             <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800 mb-4">
               <h2 id="bud-modal-title" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-                Crear Presupuesto
+                {editingBudget ? 'Editar Presupuesto' : 'Crear Presupuesto'}
               </h2>
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
+                onClick={() => {
+                  setModalOpen(false);
+                  setEditingBudget(null);
+                }}
                 className="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
               >
                 Cancelar
@@ -387,21 +462,39 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label htmlFor="bud-amount" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Monto total presupuestado (RD$) *
-                </label>
-                <input
-                  id="bud-amount"
-                  type="number"
-                  step="0.01"
-                  min="1"
-                  required
-                  value={allocatedStr}
-                  onChange={(e) => setAllocatedStr(e.target.value)}
-                  placeholder="0.00"
-                  className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-200 dark:border-slate-700 rounded-lg"
-                />
+              <div className={`grid grid-cols-1 ${editingBudget ? 'sm:grid-cols-2' : ''} gap-3`}>
+                <div>
+                  <label htmlFor="bud-amount" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Monto total presupuestado (RD$) *
+                  </label>
+                  <input
+                    id="bud-amount"
+                    type="number"
+                    step="0.01"
+                    min="1"
+                    required
+                    value={allocatedStr}
+                    onChange={(e) => setAllocatedStr(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+                {editingBudget && (
+                  <div>
+                    <label htmlFor="bud-status" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Estado
+                    </label>
+                    <select
+                      id="bud-status"
+                      value={status}
+                      onChange={(e) => setStatus(e.target.value === 'cerrado' ? 'cerrado' : 'activo')}
+                      className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                    >
+                      <option value="activo">Activo</option>
+                      <option value="cerrado">Cerrado</option>
+                    </select>
+                  </div>
+                )}
               </div>
 
               {/* Partidas por categoría */}
@@ -491,7 +584,10 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
-                  onClick={() => setModalOpen(false)}
+                  onClick={() => {
+                    setModalOpen(false);
+                    setEditingBudget(null);
+                  }}
                   className="px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Cancelar
@@ -501,7 +597,11 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
                   disabled={submitting}
                   className="px-5 py-2 text-sm font-semibold text-white bg-[#5B1823] rounded-lg hover:bg-[#431019] disabled:opacity-60 cursor-pointer"
                 >
-                  {submitting ? 'Guardando...' : 'Guardar Presupuesto'}
+                  {submitting
+                    ? 'Guardando...'
+                    : editingBudget
+                    ? 'Guardar Cambios'
+                    : 'Guardar Presupuesto'}
                 </button>
               </div>
             </form>

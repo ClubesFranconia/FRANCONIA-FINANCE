@@ -234,7 +234,9 @@ test('formatDOP and generateRecordNumber format cleanly', () => {
   assert.equal(generateRecordNumber('ING', 2026, 7), 'ING-2026-0008');
 });
 
-test('validateTransferInput allows same-club transfer between Caja General and Caja Chica', () => {
+test('validateTransferInput allows same-club accounts and ministry transfers while blocking club-to-club for non-admins', () => {
+  const adminPerms = getRolePermissions('admin_general', 'ministerio-franconia');
+  const generalTreasurer = getRolePermissions('tesorero_general', 'ministerio-franconia');
   const clubTreasurer = getRolePermissions('tesorero_club', 'conquistadores-javerim');
 
   const replenishOk = validateTransferInput(
@@ -251,6 +253,66 @@ test('validateTransferInput allows same-club transfer between Caja General and C
     clubTreasurer
   );
   assert.equal(replenishOk.valid, true);
+
+  const toMinistryOk = validateTransferInput(
+    {
+      fromClubId: 'conquistadores-javerim',
+      toClubId: 'ministerio-franconia',
+      fromAccountType: 'caja_general',
+      toAccountType: 'caja_general',
+      amount: 1500,
+      date: '2026-11-20',
+      description: 'Aporte al Ministerio',
+    },
+    [],
+    clubTreasurer
+  );
+  assert.equal(toMinistryOk.valid, true);
+
+  const clubToOtherClubRejected = validateTransferInput(
+    {
+      fromClubId: 'conquistadores-javerim',
+      toClubId: 'aventureros-delfines',
+      fromAccountType: 'caja_general',
+      toAccountType: 'caja_general',
+      amount: 1000,
+      date: '2026-11-20',
+      description: 'No permitido entre clubes',
+    },
+    [],
+    clubTreasurer
+  );
+  assert.equal(clubToOtherClubRejected.valid, false);
+
+  const generalTreasurerOtherClubRejected = validateTransferInput(
+    {
+      fromClubId: 'ministerio-franconia',
+      toClubId: 'conquistadores-javerim',
+      fromAccountType: 'caja_general',
+      toAccountType: 'caja_general',
+      amount: 1000,
+      date: '2026-11-20',
+      description: 'No permitido para tesorero general',
+    },
+    [],
+    generalTreasurer
+  );
+  assert.equal(generalTreasurerOtherClubRejected.valid, false);
+
+  const adminBetweenClubsOk = validateTransferInput(
+    {
+      fromClubId: 'ministerio-franconia',
+      toClubId: 'conquistadores-javerim',
+      fromAccountType: 'caja_general',
+      toAccountType: 'caja_general',
+      amount: 1000,
+      date: '2026-11-20',
+      description: 'Asignación aprobada por admin',
+    },
+    [],
+    adminPerms
+  );
+  assert.equal(adminBetweenClubsOk.valid, true);
 
   const sameAccountRejected = validateTransferInput(
     {

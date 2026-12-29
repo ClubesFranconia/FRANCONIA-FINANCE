@@ -227,6 +227,7 @@ export interface RolePermissions {
   canCreateTransaction: boolean;
   canVoidTransaction: boolean;
   canCreateTransfer: boolean;
+  canTransferBetweenClubs: boolean;
   canManageBudgets: boolean;
   canManageUsers: boolean;
   canManageCategories: boolean;

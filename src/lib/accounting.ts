@@ -30,6 +30,8 @@ export const ACCOUNT_LABELS: Record<AccountType, string> = {
   caja_chica: 'Caja Chica',
 };
 
+export const PARENT_ENTITY_ID = 'ministerio-franconia';
+
 export function normalizeAccountType(raw?: string | null): AccountType {
   return raw === 'caja_chica' ? 'caja_chica' : 'caja_general';
 }
@@ -92,6 +94,7 @@ export function getRolePermissions(role: RoleType, assignedClubId: string): Role
         canCreateTransaction: true,
         canVoidTransaction: true,
         canCreateTransfer: true,
+        canTransferBetweenClubs: true,
         canManageBudgets: true,
         canManageUsers: true,
         canManageCategories: true,
@@ -107,6 +110,7 @@ export function getRolePermissions(role: RoleType, assignedClubId: string): Role
         canCreateTransaction: true,
         canVoidTransaction: true,
         canCreateTransfer: true,
+        canTransferBetweenClubs: false,
         canManageBudgets: true,
         canManageUsers: false,
         canManageCategories: false,
@@ -122,6 +126,7 @@ export function getRolePermissions(role: RoleType, assignedClubId: string): Role
         canCreateTransaction: false,
         canVoidTransaction: false,
         canCreateTransfer: false,
+        canTransferBetweenClubs: false,
         canManageBudgets: false,
         canManageUsers: false,
         canManageCategories: false,
@@ -137,6 +142,7 @@ export function getRolePermissions(role: RoleType, assignedClubId: string): Role
         canCreateTransaction: true,
         canVoidTransaction: true,
         canCreateTransfer: true,
+        canTransferBetweenClubs: false,
         canManageBudgets: true,
         canManageUsers: false,
         canManageCategories: false,
@@ -152,6 +158,7 @@ export function getRolePermissions(role: RoleType, assignedClubId: string): Role
         canCreateTransaction: false,
         canVoidTransaction: false,
         canCreateTransfer: false,
+        canTransferBetweenClubs: false,
         canManageBudgets: false,
         canManageUsers: false,
         canManageCategories: false,
@@ -239,7 +246,8 @@ export interface TransferValidationInput {
 export function validateTransferInput(
   input: TransferValidationInput,
   periods: AccountingPeriod[],
-  permissions: RolePermissions
+  permissions: RolePermissions,
+  parentEntityId: string = PARENT_ENTITY_ID
 ): { valid: true } | { valid: false; error: string } {
   if (!permissions.canCreateTransfer) {
     return { valid: false, error: 'Su rol no tiene autorización para registrar transferencias.' };
@@ -252,8 +260,19 @@ export function validateTransferInput(
   if (input.fromClubId === input.toClubId && fromAcc === toAcc) {
     return { valid: false, error: 'La cuenta de origen y la cuenta de destino no pueden ser iguales.' };
   }
-  if (!permissions.canViewAllClubs && input.fromClubId !== permissions.assignedClubId) {
-    return { valid: false, error: 'Solo puede transferir fondos desde su club asignado.' };
+  if (!permissions.canTransferBetweenClubs) {
+    if (input.fromClubId !== permissions.assignedClubId) {
+      return { valid: false, error: 'Solo puede transferir fondos desde su propia entidad o club asignado.' };
+    }
+    const isSameClub = input.toClubId === permissions.assignedClubId;
+    const isToMinistry = input.toClubId === parentEntityId;
+    if (!isSameClub && !isToMinistry) {
+      return {
+        valid: false,
+        error:
+          'Solo el Administrador general puede transferir entre clubes. Puedes transferir entre tus propias cuentas o hacia el Ministerio.',
+      };
+    }
   }
   if (!Number.isFinite(input.amount) || input.amount <= 0) {
     return { valid: false, error: 'El monto de la transferencia debe ser mayor que cero.' };

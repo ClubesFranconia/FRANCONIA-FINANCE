@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
   ACCOUNT_LABELS,
+  PARENT_ENTITY_ID,
   getPeriodKey,
   getRolePermissions,
   generateRecordNumber,
@@ -971,10 +972,42 @@ export function createApiApp(): express.Express {
       const actor = req.authUser!;
       const perms = getRolePermissions(actor.role, actor.clubId);
       const p = req.body || {};
-      const fromClubId = perms.canViewAllClubs ? String(p.fromClubId || '') : perms.assignedClubId;
-      const toClubId = perms.canViewAllClubs ? String(p.toClubId || '') : String(p.toClubId || perms.assignedClubId);
+      const requestedFromClubId = String(p.fromClubId || '').trim();
+      const fromClubId = perms.canTransferBetweenClubs
+        ? requestedFromClubId
+        : perms.assignedClubId;
+      const toClubId = perms.canTransferBetweenClubs
+        ? String(p.toClubId || '').trim()
+        : String(p.toClubId || perms.assignedClubId).trim();
       const fromAccountType = normalizeAccountType(p.fromAccountType);
       const toAccountType = normalizeAccountType(p.toAccountType);
+
+      if (!perms.canCreateTransfer) {
+        res.status(403).json({ error: 'Tu rol no tiene autorización para registrar transferencias.' });
+        return;
+      }
+
+      const clubRows = await dbQuery<{ id: string; name: string; is_parent_entity: number | boolean }>(
+        'SELECT id, name, is_parent_entity FROM clubs'
+      );
+      const parentClubRow = clubRows.find((c) => Boolean(c.is_parent_entity));
+      const parentEntityId = parentClubRow ? String(parentClubRow.id) : PARENT_ENTITY_ID;
+
+      if (!perms.canTransferBetweenClubs) {
+        if (requestedFromClubId && requestedFromClubId !== perms.assignedClubId) {
+          res.status(403).json({
+            error: 'Solo puedes transferir fondos desde tu propia entidad o club asignado.',
+          });
+          return;
+        }
+        if (toClubId !== perms.assignedClubId && toClubId !== parentEntityId) {
+          res.status(403).json({
+            error:
+              'Solo el Administrador general puede transferir entre clubes. Puedes transferir entre tus propias cuentas o hacia el Ministerio.',
+          });
+          return;
+        }
+      }
 
       const periodRows = await dbQuery<Record<string, unknown>>('SELECT * FROM accounting_periods');
       const periods: AccountingPeriod[] = periodRows.map((pr) => ({
@@ -997,14 +1030,14 @@ export function createApiApp(): express.Express {
           description: String(p.description || ''),
         },
         periods,
-        perms
+        perms,
+        parentEntityId
       );
       if (!check.valid) {
         res.status(400).json({ error: check.error });
         return;
       }
 
-      const clubRows = await dbQuery<{ id: string; name: string }>('SELECT id, name FROM clubs');
       const clubNameMap = new Map(clubRows.map((c) => [c.id, c.name]));
       const fromClubName = clubNameMap.get(fromClubId) || fromClubId;
       const toClubName = clubNameMap.get(toClubId) || toClubId;
@@ -1194,6 +1227,130 @@ export function createApiApp(): express.Express {
       res.status(201).json({ id: budgetId });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Error creando presupuesto.' });
+    }
+  });
+
+  app.patch('/api/budgets/:id', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      const perms = getRolePermissions(actor.role, actor.clubId);
+      if (!perms.canManageBudgets) {
+        res.status(403).json({ error: 'Tu rol no tiene permiso para editar presupuestos.' });
+        return;
+      }
+
+      const budgetId = String(req.params.id || '').trim();
+      if (!budgetId) {
+        res.status(400).json({ error: 'Identificador de presupuesto inválido.' });
+        return;
+      }
+
+      const existingRows = await dbQuery<Record<string, unknown>>(
+        'SELECT * FROM budgets WHERE id = $1 LIMIT 1',
+        [budgetId]
+      );
+      if (existingRows.length === 0) {
+        res.status(404).json({ error: 'Presupuesto no encontrado.' });
+        return;
+      }
+      const prev = existingRows[0];
+
+      if (!perms.canViewAllClubs && String(prev.club_id) !== perms.assignedClubId) {
+        res.status(403).json({ error: 'No puedes editar presupuestos de otro club.' });
+        return;
+      }
+
+      const p = req.body || {};
+      const name = String(p.name ?? prev.name ?? '').trim();
+      const allocatedAmount = Number(p.allocatedAmount ?? prev.allocated_amount);
+      const allowedScopes = new Set(['club', 'actividad', 'campamento', 'camporee', 'anual']);
+      const rawScope = String(p.scopeType ?? prev.scope_type ?? 'club');
+      const scopeType = allowedScopes.has(rawScope) ? rawScope : String(prev.scope_type || 'club');
+      const clubId = perms.canViewAllClubs
+        ? String(p.clubId || prev.club_id || '').trim()
+        : perms.assignedClubId;
+      const fiscalYear = Number(p.fiscalYear ?? prev.fiscal_year);
+      const notes = String(p.notes ?? prev.notes ?? '').trim().slice(0, 400);
+      const status =
+        p.status === 'cerrado' || p.status === 'activo'
+          ? p.status
+          : (String(prev.status) === 'cerrado' ? 'cerrado' : 'activo');
+
+      if (name.length < 2 || !Number.isFinite(allocatedAmount) || allocatedAmount <= 0) {
+        res.status(400).json({ error: 'Nombre y monto presupuestado mayor a RD$ 0.00 son obligatorios.' });
+        return;
+      }
+      if (!clubId) {
+        res.status(400).json({ error: 'Debe seleccionar un club válido.' });
+        return;
+      }
+      if (!Number.isInteger(fiscalYear) || fiscalYear < 2020 || fiscalYear > 2100) {
+        res.status(400).json({ error: 'El año fiscal debe estar entre 2020 y 2100.' });
+        return;
+      }
+
+      const shouldReplaceItems = Array.isArray(p.items);
+      const sanitizedItems = shouldReplaceItems
+        ? (p.items as Record<string, unknown>[])
+            .filter((item) => item && Number(item.allocatedAmount) > 0 && Number.isFinite(Number(item.allocatedAmount)))
+            .map((item) => ({
+              categoryId: String(item.categoryId || '').slice(0, 80),
+              categoryName: String(item.categoryName || 'General').slice(0, 80),
+              description: String(item.description || '').trim().slice(0, 140) || 'Partida presupuestaria',
+              allocatedAmount: Number(item.allocatedAmount),
+            }))
+        : [];
+
+      const nowIso = new Date().toISOString();
+
+      await withDbTransaction(async (runner) => {
+        await runner.execute(
+          `UPDATE budgets
+           SET name = $1, scope_type = $2, club_id = $3, fiscal_year = $4, allocated_amount = $5,
+               notes = $6, status = $7, updated_at = $8
+           WHERE id = $9`,
+          [name.slice(0, 140), scopeType, clubId, fiscalYear, allocatedAmount, notes, status, nowIso, budgetId]
+        );
+
+        if (shouldReplaceItems) {
+          await runner.execute('DELETE FROM budget_items WHERE budget_id = $1', [budgetId]);
+          for (const item of sanitizedItems) {
+            await runner.execute(
+              `INSERT INTO budget_items (id, budget_id, category_id, category_name, description, allocated_amount)
+               VALUES ($1, $2, $3, $4, $5, $6)`,
+              [
+                serverSafeId('bi'),
+                budgetId,
+                item.categoryId,
+                item.categoryName,
+                item.description,
+                item.allocatedAmount,
+              ]
+            );
+          }
+        }
+
+        await runner.execute(
+          `INSERT INTO audit_logs (id, action, entity_type, entity_id, club_id, summary, before_summary, after_summary, actor_uid, actor_name, actor_role, created_at)
+           VALUES ($1, 'ACTUALIZACION_PRESUPUESTO', 'budget', $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+          [
+            serverSafeId('aud'),
+            budgetId,
+            clubId,
+            `Presupuesto actualizado: ${name} (RD$ ${allocatedAmount.toFixed(2)})`,
+            `Nombre: ${String(prev.name)} · Monto: RD$ ${Number(prev.allocated_amount).toFixed(2)} · Estado: ${String(prev.status)}`,
+            `Nombre: ${name} · Monto: RD$ ${allocatedAmount.toFixed(2)} · Estado: ${status}`,
+            actor.uid,
+            actor.displayName,
+            actor.role,
+            nowIso,
+          ]
+        );
+      });
+
+      res.json({ ok: true, id: budgetId });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Error actualizando presupuesto.' });
     }
   });
 
